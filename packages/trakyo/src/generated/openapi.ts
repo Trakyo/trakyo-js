@@ -23429,10 +23429,10 @@ export interface operations {
                             /** @description Prefixed action id (`tact_…`). */
                             id: string;
                             /**
-                             * @description What Traky does. `meta_capi_on`: switch on Meta's Conversions API for the account's pixel, so Meta is told who bought. `extension_link_catch`: the browser extension caught an untracked link before it was posted (logged, never run). `meta_ad_params`: put Trakyo's URL parameters on Meta website ads that lack them (a copy of each ad's creative with the parameters; Undo points the ad back).
+                             * @description What Traky does. `meta_capi_on`: switch on Meta's Conversions API for the account's pixel, so Meta is told who bought. `extension_link_catch`: the browser extension caught an untracked link before it was posted (logged, never run). `meta_ad_params`: put Trakyo's URL parameters on Meta website ads that lack them (a copy of each ad's creative with the parameters; Undo points the ad back). `iclosed_add_closer`: add a closer to the account's iClosed list of closers to track, because bookings by that closer were skipped.
                              * @enum {string}
                              */
-                            kind: "meta_capi_on" | "extension_link_catch" | "meta_ad_params";
+                            kind: "meta_capi_on" | "extension_link_catch" | "meta_ad_params" | "iclosed_add_closer";
                             /**
                              * @description `safe`: Traky does it by itself and says so. `risky`: Traky asks first.
                              * @enum {string}
@@ -23443,13 +23443,13 @@ export interface operations {
                              * @enum {string}
                              */
                             status: "proposed" | "approved" | "running" | "done" | "failed" | "declined" | "undoing" | "undone" | "expired";
-                            /** @description Why Traky raised it, as a fixed key (`meta_capi_nudge`, `untracked_link`, `meta_ad_params_missing`). */
+                            /** @description Why Traky raised it, as a fixed key (`meta_capi_nudge`, `untracked_link`, `meta_ad_params_missing`, `closer_not_tracked`). */
                             reason: {
                                 key?: string;
                             } & {
                                 [key: string]: unknown;
                             };
-                            /** @description What it changes (for `meta_capi_on`: `connection_id`, `dataset_id`, `name`; for `meta_ad_params`: `connection_id`, `ad_account_id`, `ads` (each `ad_id`, `name`, `creative_id`), `unsupported`). */
+                            /** @description What it changes (for `meta_capi_on`: `connection_id`, `dataset_id`, `name`; for `meta_ad_params`: `connection_id`, `ad_account_id`, `ads` (each `ad_id`, `name`, `creative_id`), `unsupported`; for `iclosed_add_closer`: `email`). */
                             target: {
                                 [key: string]: unknown;
                             };
@@ -23635,10 +23635,10 @@ export interface operations {
                         /** @description Prefixed action id (`tact_…`). */
                         id: string;
                         /**
-                         * @description What Traky does. `meta_capi_on`: switch on Meta's Conversions API for the account's pixel, so Meta is told who bought. `extension_link_catch`: the browser extension caught an untracked link before it was posted (logged, never run). `meta_ad_params`: put Trakyo's URL parameters on Meta website ads that lack them (a copy of each ad's creative with the parameters; Undo points the ad back).
+                         * @description What Traky does. `meta_capi_on`: switch on Meta's Conversions API for the account's pixel, so Meta is told who bought. `extension_link_catch`: the browser extension caught an untracked link before it was posted (logged, never run). `meta_ad_params`: put Trakyo's URL parameters on Meta website ads that lack them (a copy of each ad's creative with the parameters; Undo points the ad back). `iclosed_add_closer`: add a closer to the account's iClosed list of closers to track, because bookings by that closer were skipped.
                          * @enum {string}
                          */
-                        kind: "meta_capi_on" | "extension_link_catch" | "meta_ad_params";
+                        kind: "meta_capi_on" | "extension_link_catch" | "meta_ad_params" | "iclosed_add_closer";
                         /**
                          * @description `safe`: Traky does it by itself and says so. `risky`: Traky asks first.
                          * @enum {string}
@@ -23649,13 +23649,13 @@ export interface operations {
                          * @enum {string}
                          */
                         status: "proposed" | "approved" | "running" | "done" | "failed" | "declined" | "undoing" | "undone" | "expired";
-                        /** @description Why Traky raised it, as a fixed key (`meta_capi_nudge`, `untracked_link`, `meta_ad_params_missing`). */
+                        /** @description Why Traky raised it, as a fixed key (`meta_capi_nudge`, `untracked_link`, `meta_ad_params_missing`, `closer_not_tracked`). */
                         reason: {
                             key?: string;
                         } & {
                             [key: string]: unknown;
                         };
-                        /** @description What it changes (for `meta_capi_on`: `connection_id`, `dataset_id`, `name`; for `meta_ad_params`: `connection_id`, `ad_account_id`, `ads` (each `ad_id`, `name`, `creative_id`), `unsupported`). */
+                        /** @description What it changes (for `meta_capi_on`: `connection_id`, `dataset_id`, `name`; for `meta_ad_params`: `connection_id`, `ad_account_id`, `ads` (each `ad_id`, `name`, `creative_id`), `unsupported`; for `iclosed_add_closer`: `email`). */
                         target: {
                             [key: string]: unknown;
                         };
@@ -23836,10 +23836,10 @@ export interface operations {
                         /** @description Prefixed action id (`tact_…`). */
                         id: string;
                         /**
-                         * @description What Traky does. `meta_capi_on`: switch on Meta's Conversions API for the account's pixel, so Meta is told who bought. `extension_link_catch`: the browser extension caught an untracked link before it was posted (logged, never run). `meta_ad_params`: put Trakyo's URL parameters on Meta website ads that lack them (a copy of each ad's creative with the parameters; Undo points the ad back).
+                         * @description What Traky does. `meta_capi_on`: switch on Meta's Conversions API for the account's pixel, so Meta is told who bought. `extension_link_catch`: the browser extension caught an untracked link before it was posted (logged, never run). `meta_ad_params`: put Trakyo's URL parameters on Meta website ads that lack them (a copy of each ad's creative with the parameters; Undo points the ad back). `iclosed_add_closer`: add a closer to the account's iClosed list of closers to track, because bookings by that closer were skipped.
                          * @enum {string}
                          */
-                        kind: "meta_capi_on" | "extension_link_catch" | "meta_ad_params";
+                        kind: "meta_capi_on" | "extension_link_catch" | "meta_ad_params" | "iclosed_add_closer";
                         /**
                          * @description `safe`: Traky does it by itself and says so. `risky`: Traky asks first.
                          * @enum {string}
@@ -23850,13 +23850,13 @@ export interface operations {
                          * @enum {string}
                          */
                         status: "proposed" | "approved" | "running" | "done" | "failed" | "declined" | "undoing" | "undone" | "expired";
-                        /** @description Why Traky raised it, as a fixed key (`meta_capi_nudge`, `untracked_link`, `meta_ad_params_missing`). */
+                        /** @description Why Traky raised it, as a fixed key (`meta_capi_nudge`, `untracked_link`, `meta_ad_params_missing`, `closer_not_tracked`). */
                         reason: {
                             key?: string;
                         } & {
                             [key: string]: unknown;
                         };
-                        /** @description What it changes (for `meta_capi_on`: `connection_id`, `dataset_id`, `name`; for `meta_ad_params`: `connection_id`, `ad_account_id`, `ads` (each `ad_id`, `name`, `creative_id`), `unsupported`). */
+                        /** @description What it changes (for `meta_capi_on`: `connection_id`, `dataset_id`, `name`; for `meta_ad_params`: `connection_id`, `ad_account_id`, `ads` (each `ad_id`, `name`, `creative_id`), `unsupported`; for `iclosed_add_closer`: `email`). */
                         target: {
                             [key: string]: unknown;
                         };
@@ -24117,10 +24117,10 @@ export interface operations {
                         /** @description Prefixed action id (`tact_…`). */
                         id: string;
                         /**
-                         * @description What Traky does. `meta_capi_on`: switch on Meta's Conversions API for the account's pixel, so Meta is told who bought. `extension_link_catch`: the browser extension caught an untracked link before it was posted (logged, never run). `meta_ad_params`: put Trakyo's URL parameters on Meta website ads that lack them (a copy of each ad's creative with the parameters; Undo points the ad back).
+                         * @description What Traky does. `meta_capi_on`: switch on Meta's Conversions API for the account's pixel, so Meta is told who bought. `extension_link_catch`: the browser extension caught an untracked link before it was posted (logged, never run). `meta_ad_params`: put Trakyo's URL parameters on Meta website ads that lack them (a copy of each ad's creative with the parameters; Undo points the ad back). `iclosed_add_closer`: add a closer to the account's iClosed list of closers to track, because bookings by that closer were skipped.
                          * @enum {string}
                          */
-                        kind: "meta_capi_on" | "extension_link_catch" | "meta_ad_params";
+                        kind: "meta_capi_on" | "extension_link_catch" | "meta_ad_params" | "iclosed_add_closer";
                         /**
                          * @description `safe`: Traky does it by itself and says so. `risky`: Traky asks first.
                          * @enum {string}
@@ -24131,13 +24131,13 @@ export interface operations {
                          * @enum {string}
                          */
                         status: "proposed" | "approved" | "running" | "done" | "failed" | "declined" | "undoing" | "undone" | "expired";
-                        /** @description Why Traky raised it, as a fixed key (`meta_capi_nudge`, `untracked_link`, `meta_ad_params_missing`). */
+                        /** @description Why Traky raised it, as a fixed key (`meta_capi_nudge`, `untracked_link`, `meta_ad_params_missing`, `closer_not_tracked`). */
                         reason: {
                             key?: string;
                         } & {
                             [key: string]: unknown;
                         };
-                        /** @description What it changes (for `meta_capi_on`: `connection_id`, `dataset_id`, `name`; for `meta_ad_params`: `connection_id`, `ad_account_id`, `ads` (each `ad_id`, `name`, `creative_id`), `unsupported`). */
+                        /** @description What it changes (for `meta_capi_on`: `connection_id`, `dataset_id`, `name`; for `meta_ad_params`: `connection_id`, `ad_account_id`, `ads` (each `ad_id`, `name`, `creative_id`), `unsupported`; for `iclosed_add_closer`: `email`). */
                         target: {
                             [key: string]: unknown;
                         };
@@ -24398,10 +24398,10 @@ export interface operations {
                         /** @description Prefixed action id (`tact_…`). */
                         id: string;
                         /**
-                         * @description What Traky does. `meta_capi_on`: switch on Meta's Conversions API for the account's pixel, so Meta is told who bought. `extension_link_catch`: the browser extension caught an untracked link before it was posted (logged, never run). `meta_ad_params`: put Trakyo's URL parameters on Meta website ads that lack them (a copy of each ad's creative with the parameters; Undo points the ad back).
+                         * @description What Traky does. `meta_capi_on`: switch on Meta's Conversions API for the account's pixel, so Meta is told who bought. `extension_link_catch`: the browser extension caught an untracked link before it was posted (logged, never run). `meta_ad_params`: put Trakyo's URL parameters on Meta website ads that lack them (a copy of each ad's creative with the parameters; Undo points the ad back). `iclosed_add_closer`: add a closer to the account's iClosed list of closers to track, because bookings by that closer were skipped.
                          * @enum {string}
                          */
-                        kind: "meta_capi_on" | "extension_link_catch" | "meta_ad_params";
+                        kind: "meta_capi_on" | "extension_link_catch" | "meta_ad_params" | "iclosed_add_closer";
                         /**
                          * @description `safe`: Traky does it by itself and says so. `risky`: Traky asks first.
                          * @enum {string}
@@ -24412,13 +24412,13 @@ export interface operations {
                          * @enum {string}
                          */
                         status: "proposed" | "approved" | "running" | "done" | "failed" | "declined" | "undoing" | "undone" | "expired";
-                        /** @description Why Traky raised it, as a fixed key (`meta_capi_nudge`, `untracked_link`, `meta_ad_params_missing`). */
+                        /** @description Why Traky raised it, as a fixed key (`meta_capi_nudge`, `untracked_link`, `meta_ad_params_missing`, `closer_not_tracked`). */
                         reason: {
                             key?: string;
                         } & {
                             [key: string]: unknown;
                         };
-                        /** @description What it changes (for `meta_capi_on`: `connection_id`, `dataset_id`, `name`; for `meta_ad_params`: `connection_id`, `ad_account_id`, `ads` (each `ad_id`, `name`, `creative_id`), `unsupported`). */
+                        /** @description What it changes (for `meta_capi_on`: `connection_id`, `dataset_id`, `name`; for `meta_ad_params`: `connection_id`, `ad_account_id`, `ads` (each `ad_id`, `name`, `creative_id`), `unsupported`; for `iclosed_add_closer`: `email`). */
                         target: {
                             [key: string]: unknown;
                         };
@@ -24673,10 +24673,10 @@ export interface operations {
                         /** @description Prefixed action id (`tact_…`). */
                         id: string;
                         /**
-                         * @description What Traky does. `meta_capi_on`: switch on Meta's Conversions API for the account's pixel, so Meta is told who bought. `extension_link_catch`: the browser extension caught an untracked link before it was posted (logged, never run). `meta_ad_params`: put Trakyo's URL parameters on Meta website ads that lack them (a copy of each ad's creative with the parameters; Undo points the ad back).
+                         * @description What Traky does. `meta_capi_on`: switch on Meta's Conversions API for the account's pixel, so Meta is told who bought. `extension_link_catch`: the browser extension caught an untracked link before it was posted (logged, never run). `meta_ad_params`: put Trakyo's URL parameters on Meta website ads that lack them (a copy of each ad's creative with the parameters; Undo points the ad back). `iclosed_add_closer`: add a closer to the account's iClosed list of closers to track, because bookings by that closer were skipped.
                          * @enum {string}
                          */
-                        kind: "meta_capi_on" | "extension_link_catch" | "meta_ad_params";
+                        kind: "meta_capi_on" | "extension_link_catch" | "meta_ad_params" | "iclosed_add_closer";
                         /**
                          * @description `safe`: Traky does it by itself and says so. `risky`: Traky asks first.
                          * @enum {string}
@@ -24687,13 +24687,13 @@ export interface operations {
                          * @enum {string}
                          */
                         status: "proposed" | "approved" | "running" | "done" | "failed" | "declined" | "undoing" | "undone" | "expired";
-                        /** @description Why Traky raised it, as a fixed key (`meta_capi_nudge`, `untracked_link`, `meta_ad_params_missing`). */
+                        /** @description Why Traky raised it, as a fixed key (`meta_capi_nudge`, `untracked_link`, `meta_ad_params_missing`, `closer_not_tracked`). */
                         reason: {
                             key?: string;
                         } & {
                             [key: string]: unknown;
                         };
-                        /** @description What it changes (for `meta_capi_on`: `connection_id`, `dataset_id`, `name`; for `meta_ad_params`: `connection_id`, `ad_account_id`, `ads` (each `ad_id`, `name`, `creative_id`), `unsupported`). */
+                        /** @description What it changes (for `meta_capi_on`: `connection_id`, `dataset_id`, `name`; for `meta_ad_params`: `connection_id`, `ad_account_id`, `ads` (each `ad_id`, `name`, `creative_id`), `unsupported`; for `iclosed_add_closer`: `email`). */
                         target: {
                             [key: string]: unknown;
                         };
@@ -24740,10 +24740,10 @@ export interface operations {
                         /** @description Prefixed action id (`tact_…`). */
                         id: string;
                         /**
-                         * @description What Traky does. `meta_capi_on`: switch on Meta's Conversions API for the account's pixel, so Meta is told who bought. `extension_link_catch`: the browser extension caught an untracked link before it was posted (logged, never run). `meta_ad_params`: put Trakyo's URL parameters on Meta website ads that lack them (a copy of each ad's creative with the parameters; Undo points the ad back).
+                         * @description What Traky does. `meta_capi_on`: switch on Meta's Conversions API for the account's pixel, so Meta is told who bought. `extension_link_catch`: the browser extension caught an untracked link before it was posted (logged, never run). `meta_ad_params`: put Trakyo's URL parameters on Meta website ads that lack them (a copy of each ad's creative with the parameters; Undo points the ad back). `iclosed_add_closer`: add a closer to the account's iClosed list of closers to track, because bookings by that closer were skipped.
                          * @enum {string}
                          */
-                        kind: "meta_capi_on" | "extension_link_catch" | "meta_ad_params";
+                        kind: "meta_capi_on" | "extension_link_catch" | "meta_ad_params" | "iclosed_add_closer";
                         /**
                          * @description `safe`: Traky does it by itself and says so. `risky`: Traky asks first.
                          * @enum {string}
@@ -24754,13 +24754,13 @@ export interface operations {
                          * @enum {string}
                          */
                         status: "proposed" | "approved" | "running" | "done" | "failed" | "declined" | "undoing" | "undone" | "expired";
-                        /** @description Why Traky raised it, as a fixed key (`meta_capi_nudge`, `untracked_link`, `meta_ad_params_missing`). */
+                        /** @description Why Traky raised it, as a fixed key (`meta_capi_nudge`, `untracked_link`, `meta_ad_params_missing`, `closer_not_tracked`). */
                         reason: {
                             key?: string;
                         } & {
                             [key: string]: unknown;
                         };
-                        /** @description What it changes (for `meta_capi_on`: `connection_id`, `dataset_id`, `name`; for `meta_ad_params`: `connection_id`, `ad_account_id`, `ads` (each `ad_id`, `name`, `creative_id`), `unsupported`). */
+                        /** @description What it changes (for `meta_capi_on`: `connection_id`, `dataset_id`, `name`; for `meta_ad_params`: `connection_id`, `ad_account_id`, `ads` (each `ad_id`, `name`, `creative_id`), `unsupported`; for `iclosed_add_closer`: `email`). */
                         target: {
                             [key: string]: unknown;
                         };

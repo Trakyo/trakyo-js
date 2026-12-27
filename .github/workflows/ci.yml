@@ -3,6 +3,7 @@ on:
   push: { branches: [main] }
   pull_request:
   schedule: [{ cron: "17 6 * * *" }]
+  workflow_dispatch:
 permissions: { contents: read }
 jobs:
   test:
@@ -17,6 +18,8 @@ jobs:
       - run: npm test
       - run: npm run build
   spec-drift:
+    # Daily and on demand, not on PRs: an API release must not turn an unrelated PR red.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     # The live spec moved: run `npm run generate`, review the type diff, and release.
     runs-on: ubuntu-latest
     steps:

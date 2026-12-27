@@ -67159,9 +67159,10 @@
                             "enum": [
                               "meta_capi_on",
                               "extension_link_catch",
-                              "meta_ad_params"
+                              "meta_ad_params",
+                              "iclosed_add_closer"
                             ],
-                            "description": "What Traky does. `meta_capi_on`: switch on Meta's Conversions API for the account's pixel, so Meta is told who bought. `extension_link_catch`: the browser extension caught an untracked link before it was posted (logged, never run). `meta_ad_params`: put Trakyo's URL parameters on Meta website ads that lack them (a copy of each ad's creative with the parameters; Undo points the ad back)."
+                            "description": "What Traky does. `meta_capi_on`: switch on Meta's Conversions API for the account's pixel, so Meta is told who bought. `extension_link_catch`: the browser extension caught an untracked link before it was posted (logged, never run). `meta_ad_params`: put Trakyo's URL parameters on Meta website ads that lack them (a copy of each ad's creative with the parameters; Undo points the ad back). `iclosed_add_closer`: add a closer to the account's iClosed list of closers to track, because bookings by that closer were skipped."
                           },
                           "risk": {
                             "type": "string",
@@ -67194,7 +67195,7 @@
                               }
                             },
                             "additionalProperties": {},
-                            "description": "Why Traky raised it, as a fixed key (`meta_capi_nudge`, `untracked_link`, `meta_ad_params_missing`)."
+                            "description": "Why Traky raised it, as a fixed key (`meta_capi_nudge`, `untracked_link`, `meta_ad_params_missing`, `closer_not_tracked`)."
                           },
                           "target": {
                             "type": "object",
@@ -67202,7 +67203,7 @@
                               "type": "string"
                             },
                             "additionalProperties": {},
-                            "description": "What it changes (for `meta_capi_on`: `connection_id`, `dataset_id`, `name`; for `meta_ad_params`: `connection_id`, `ad_account_id`, `ads` (each `ad_id`, `name`, `creative_id`), `unsupported`)."
+                            "description": "What it changes (for `meta_capi_on`: `connection_id`, `dataset_id`, `name`; for `meta_ad_params`: `connection_id`, `ad_account_id`, `ads` (each `ad_id`, `name`, `creative_id`), `unsupported`; for `iclosed_add_closer`: `email`)."
                           },
                           "before": {
                             "anyOf": [
@@ -67803,9 +67804,10 @@
                       "enum": [
                         "meta_capi_on",
                         "extension_link_catch",
-                        "meta_ad_params"
+                        "meta_ad_params",
+                        "iclosed_add_closer"
                       ],
-                      "description": "What Traky does. `meta_capi_on`: switch on Meta's Conversions API for the account's pixel, so Meta is told who bought. `extension_link_catch`: the browser extension caught an untracked link before it was posted (logged, never run). `meta_ad_params`: put Trakyo's URL parameters on Meta website ads that lack them (a copy of each ad's creative with the parameters; Undo points the ad back)."
+                      "description": "What Traky does. `meta_capi_on`: switch on Meta's Conversions API for the account's pixel, so Meta is told who bought. `extension_link_catch`: the browser extension caught an untracked link before it was posted (logged, never run). `meta_ad_params`: put Trakyo's URL parameters on Meta website ads that lack them (a copy of each ad's creative with the parameters; Undo points the ad back). `iclosed_add_closer`: add a closer to the account's iClosed list of closers to track, because bookings by that closer were skipped."
                     },
                     "risk": {
                       "type": "string",
@@ -67838,7 +67840,7 @@
                         }
                       },
                       "additionalProperties": {},
-                      "description": "Why Traky raised it, as a fixed key (`meta_capi_nudge`, `untracked_link`, `meta_ad_params_missing`)."
+                      "description": "Why Traky raised it, as a fixed key (`meta_capi_nudge`, `untracked_link`, `meta_ad_params_missing`, `closer_not_tracked`)."
                     },
                     "target": {
                       "type": "object",
@@ -67846,7 +67848,7 @@
                         "type": "string"
                       },
                       "additionalProperties": {},
-                      "description": "What it changes (for `meta_capi_on`: `connection_id`, `dataset_id`, `name`; for `meta_ad_params`: `connection_id`, `ad_account_id`, `ads` (each `ad_id`, `name`, `creative_id`), `unsupported`)."
+                      "description": "What it changes (for `meta_capi_on`: `connection_id`, `dataset_id`, `name`; for `meta_ad_params`: `connection_id`, `ad_account_id`, `ads` (each `ad_id`, `name`, `creative_id`), `unsupported`; for `iclosed_add_closer`: `email`)."
                     },
                     "before": {
                       "anyOf": [
@@ -68431,9 +68433,10 @@
                       "enum": [
                         "meta_capi_on",
                         "extension_link_catch",
-                        "meta_ad_params"
+                        "meta_ad_params",
+                        "iclosed_add_closer"
                       ],
-                      "description": "What Traky does. `meta_capi_on`: switch on Meta's Conversions API for the account's pixel, so Meta is told who bought. `extension_link_catch`: the browser extension caught an untracked link before it was posted (logged, never run). `meta_ad_params`: put Trakyo's URL parameters on Meta website ads that lack them (a copy of each ad's creative with the parameters; Undo points the ad back)."
+                      "description": "What Traky does. `meta_capi_on`: switch on Meta's Conversions API for the account's pixel, so Meta is told who bought. `extension_link_catch`: the browser extension caught an untracked link before it was posted (logged, never run). `meta_ad_params`: put Trakyo's URL parameters on Meta website ads that lack them (a copy of each ad's creative with the parameters; Undo points the ad back). `iclosed_add_closer`: add a closer to the account's iClosed list of closers to track, because bookings by that closer were skipped."
                     },
                     "risk": {
                       "type": "string",
@@ -68466,7 +68469,7 @@
                         }
                       },
                       "additionalProperties": {},
-                      "description": "Why Traky raised it, as a fixed key (`meta_capi_nudge`, `untracked_link`, `meta_ad_params_missing`)."
+                      "description": "Why Traky raised it, as a fixed key (`meta_capi_nudge`, `untracked_link`, `meta_ad_params_missing`, `closer_not_tracked`)."
                     },
                     "target": {
                       "type": "object",
@@ -68474,7 +68477,7 @@
                         "type": "string"
                       },
                       "additionalProperties": {},
-                      "description": "What it changes (for `meta_capi_on`: `connection_id`, `dataset_id`, `name`; for `meta_ad_params`: `connection_id`, `ad_account_id`, `ads` (each `ad_id`, `name`, `creative_id`), `unsupported`)."
+                      "description": "What it changes (for `meta_capi_on`: `connection_id`, `dataset_id`, `name`; for `meta_ad_params`: `connection_id`, `ad_account_id`, `ads` (each `ad_id`, `name`, `creative_id`), `unsupported`; for `iclosed_add_closer`: `email`)."
                     },
                     "before": {
                       "anyOf": [
@@ -69299,9 +69302,10 @@
                       "enum": [
                         "meta_capi_on",
                         "extension_link_catch",
-                        "meta_ad_params"
+                        "meta_ad_params",
+                        "iclosed_add_closer"
                       ],
-                      "description": "What Traky does. `meta_capi_on`: switch on Meta's Conversions API for the account's pixel, so Meta is told who bought. `extension_link_catch`: the browser extension caught an untracked link before it was posted (logged, never run). `meta_ad_params`: put Trakyo's URL parameters on Meta website ads that lack them (a copy of each ad's creative with the parameters; Undo points the ad back)."
+                      "description": "What Traky does. `meta_capi_on`: switch on Meta's Conversions API for the account's pixel, so Meta is told who bought. `extension_link_catch`: the browser extension caught an untracked link before it was posted (logged, never run). `meta_ad_params`: put Trakyo's URL parameters on Meta website ads that lack them (a copy of each ad's creative with the parameters; Undo points the ad back). `iclosed_add_closer`: add a closer to the account's iClosed list of closers to track, because bookings by that closer were skipped."
                     },
                     "risk": {
                       "type": "string",
@@ -69334,7 +69338,7 @@
                         }
                       },
                       "additionalProperties": {},
-                      "description": "Why Traky raised it, as a fixed key (`meta_capi_nudge`, `untracked_link`, `meta_ad_params_missing`)."
+                      "description": "Why Traky raised it, as a fixed key (`meta_capi_nudge`, `untracked_link`, `meta_ad_params_missing`, `closer_not_tracked`)."
                     },
                     "target": {
                       "type": "object",
@@ -69342,7 +69346,7 @@
                         "type": "string"
                       },
                       "additionalProperties": {},
-                      "description": "What it changes (for `meta_capi_on`: `connection_id`, `dataset_id`, `name`; for `meta_ad_params`: `connection_id`, `ad_account_id`, `ads` (each `ad_id`, `name`, `creative_id`), `unsupported`)."
+                      "description": "What it changes (for `meta_capi_on`: `connection_id`, `dataset_id`, `name`; for `meta_ad_params`: `connection_id`, `ad_account_id`, `ads` (each `ad_id`, `name`, `creative_id`), `unsupported`; for `iclosed_add_closer`: `email`)."
                     },
                     "before": {
                       "anyOf": [
@@ -70167,9 +70171,10 @@
                       "enum": [
                         "meta_capi_on",
                         "extension_link_catch",
-                        "meta_ad_params"
+                        "meta_ad_params",
+                        "iclosed_add_closer"
                       ],
-                      "description": "What Traky does. `meta_capi_on`: switch on Meta's Conversions API for the account's pixel, so Meta is told who bought. `extension_link_catch`: the browser extension caught an untracked link before it was posted (logged, never run). `meta_ad_params`: put Trakyo's URL parameters on Meta website ads that lack them (a copy of each ad's creative with the parameters; Undo points the ad back)."
+                      "description": "What Traky does. `meta_capi_on`: switch on Meta's Conversions API for the account's pixel, so Meta is told who bought. `extension_link_catch`: the browser extension caught an untracked link before it was posted (logged, never run). `meta_ad_params`: put Trakyo's URL parameters on Meta website ads that lack them (a copy of each ad's creative with the parameters; Undo points the ad back). `iclosed_add_closer`: add a closer to the account's iClosed list of closers to track, because bookings by that closer were skipped."
                     },
                     "risk": {
                       "type": "string",
@@ -70202,7 +70207,7 @@
                         }
                       },
                       "additionalProperties": {},
-                      "description": "Why Traky raised it, as a fixed key (`meta_capi_nudge`, `untracked_link`, `meta_ad_params_missing`)."
+                      "description": "Why Traky raised it, as a fixed key (`meta_capi_nudge`, `untracked_link`, `meta_ad_params_missing`, `closer_not_tracked`)."
                     },
                     "target": {
                       "type": "object",
@@ -70210,7 +70215,7 @@
                         "type": "string"
                       },
                       "additionalProperties": {},
-                      "description": "What it changes (for `meta_capi_on`: `connection_id`, `dataset_id`, `name`; for `meta_ad_params`: `connection_id`, `ad_account_id`, `ads` (each `ad_id`, `name`, `creative_id`), `unsupported`)."
+                      "description": "What it changes (for `meta_capi_on`: `connection_id`, `dataset_id`, `name`; for `meta_ad_params`: `connection_id`, `ad_account_id`, `ads` (each `ad_id`, `name`, `creative_id`), `unsupported`; for `iclosed_add_closer`: `email`)."
                     },
                     "before": {
                       "anyOf": [
@@ -71007,9 +71012,10 @@
                       "enum": [
                         "meta_capi_on",
                         "extension_link_catch",
-                        "meta_ad_params"
+                        "meta_ad_params",
+                        "iclosed_add_closer"
                       ],
-                      "description": "What Traky does. `meta_capi_on`: switch on Meta's Conversions API for the account's pixel, so Meta is told who bought. `extension_link_catch`: the browser extension caught an untracked link before it was posted (logged, never run). `meta_ad_params`: put Trakyo's URL parameters on Meta website ads that lack them (a copy of each ad's creative with the parameters; Undo points the ad back)."
+                      "description": "What Traky does. `meta_capi_on`: switch on Meta's Conversions API for the account's pixel, so Meta is told who bought. `extension_link_catch`: the browser extension caught an untracked link before it was posted (logged, never run). `meta_ad_params`: put Trakyo's URL parameters on Meta website ads that lack them (a copy of each ad's creative with the parameters; Undo points the ad back). `iclosed_add_closer`: add a closer to the account's iClosed list of closers to track, because bookings by that closer were skipped."
                     },
                     "risk": {
                       "type": "string",
@@ -71042,7 +71048,7 @@
                         }
                       },
                       "additionalProperties": {},
-                      "description": "Why Traky raised it, as a fixed key (`meta_capi_nudge`, `untracked_link`, `meta_ad_params_missing`)."
+                      "description": "Why Traky raised it, as a fixed key (`meta_capi_nudge`, `untracked_link`, `meta_ad_params_missing`, `closer_not_tracked`)."
                     },
                     "target": {
                       "type": "object",
@@ -71050,7 +71056,7 @@
                         "type": "string"
                       },
                       "additionalProperties": {},
-                      "description": "What it changes (for `meta_capi_on`: `connection_id`, `dataset_id`, `name`; for `meta_ad_params`: `connection_id`, `ad_account_id`, `ads` (each `ad_id`, `name`, `creative_id`), `unsupported`)."
+                      "description": "What it changes (for `meta_capi_on`: `connection_id`, `dataset_id`, `name`; for `meta_ad_params`: `connection_id`, `ad_account_id`, `ads` (each `ad_id`, `name`, `creative_id`), `unsupported`; for `iclosed_add_closer`: `email`)."
                     },
                     "before": {
                       "anyOf": [
@@ -71252,9 +71258,10 @@
                       "enum": [
                         "meta_capi_on",
                         "extension_link_catch",
-                        "meta_ad_params"
+                        "meta_ad_params",
+                        "iclosed_add_closer"
                       ],
-                      "description": "What Traky does. `meta_capi_on`: switch on Meta's Conversions API for the account's pixel, so Meta is told who bought. `extension_link_catch`: the browser extension caught an untracked link before it was posted (logged, never run). `meta_ad_params`: put Trakyo's URL parameters on Meta website ads that lack them (a copy of each ad's creative with the parameters; Undo points the ad back)."
+                      "description": "What Traky does. `meta_capi_on`: switch on Meta's Conversions API for the account's pixel, so Meta is told who bought. `extension_link_catch`: the browser extension caught an untracked link before it was posted (logged, never run). `meta_ad_params`: put Trakyo's URL parameters on Meta website ads that lack them (a copy of each ad's creative with the parameters; Undo points the ad back). `iclosed_add_closer`: add a closer to the account's iClosed list of closers to track, because bookings by that closer were skipped."
                     },
                     "risk": {
                       "type": "string",
@@ -71287,7 +71294,7 @@
                         }
                       },
                       "additionalProperties": {},
-                      "description": "Why Traky raised it, as a fixed key (`meta_capi_nudge`, `untracked_link`, `meta_ad_params_missing`)."
+                      "description": "Why Traky raised it, as a fixed key (`meta_capi_nudge`, `untracked_link`, `meta_ad_params_missing`, `closer_not_tracked`)."
                     },
                     "target": {
                       "type": "object",
@@ -71295,7 +71302,7 @@
                         "type": "string"
                       },
                       "additionalProperties": {},
-                      "description": "What it changes (for `meta_capi_on`: `connection_id`, `dataset_id`, `name`; for `meta_ad_params`: `connection_id`, `ad_account_id`, `ads` (each `ad_id`, `name`, `creative_id`), `unsupported`)."
+                      "description": "What it changes (for `meta_capi_on`: `connection_id`, `dataset_id`, `name`; for `meta_ad_params`: `connection_id`, `ad_account_id`, `ads` (each `ad_id`, `name`, `creative_id`), `unsupported`; for `iclosed_add_closer`: `email`)."
                     },
                     "before": {
                       "anyOf": [
