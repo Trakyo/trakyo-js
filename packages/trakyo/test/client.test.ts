@@ -1,0 +1,228 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  AuthenticationError, ConflictError, InternalServerError, RateLimitError, Trakyo, TrakyoClient,
+  TrakyoConnectionError, TrakyoError, TrakyoTimeoutError,
+} from "../src/index.js";
+import { buildPath, buildQuery } from "../src/client.js";
+import { nextQuery } from "../src/trakyo.js";
+
+type Call = { url: string; init: RequestInit & { headers: Record<string, string> } };
+
+function fakeFetch(responses: Array<Response | Error | (() => Response | Promise<Response>)>) {
+  const calls: Call[] = [];
+  const fn = vi.fn(async (url: string, init: Call["init"]) => {
+    calls.push({ url, init });
+    const next = responses.shift();
+    if (!next) throw new Error("no more responses");
+    if (next instanceof Error) throw next;
+    return typeof next === "function" ? next() : next;
+  });
+  return { fetch: fn as unknown as typeof fetch, calls };
+}
+
+const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
+const apiError = (status: number, code: string, extra: Record<string, unknown> = {}) =>
+  json(status, { error: { type: "x", code, message: `m-${code}`, doc_url: `https://trakyo.io/docs/errors/${code}`, request_id: "req_1", ...extra } });
+
+const opts = (f: typeof fetch) => ({ apiKey: "tky_test_abc", fetch: f, baseURL: "https://api.test" });
+
+describe("requests", () => {
+  it("sends the key, user agent, query and JSON body", async () => {
+    const { fetch, calls } = fakeFetch([json(200, { data: [], has_more: false })]);
+    const t = new Trakyo({ ...opts(fetch), userAgent: "my-app/1.0" });
+    await t.get("/v1/links", { query: { limit: 5, domain: undefined } as never });
+    expect(calls[0]!.url).toBe("https://api.test/v1/links?limit=5");
+    expect(calls[0]!.init.headers.authorization).toBe("Bearer tky_test_abc");
+    expect(calls[0]!.init.headers["user-agent"]).toMatch(/^trakyo-node\/\S+ my-app\/1\.0$/);
+  });
+
+  it("fills and encodes path params", async () => {
+    const { fetch, calls } = fakeFetch([json(200, {})]);
+    await new Trakyo(opts(fetch)).links.get("d/1", "a b");
+    expect(calls[0]!.url).toBe("https://api.test/v1/links/d%2F1/a%20b");
+  });
+
+  it("sends X-Trakyo-Account for an agency client", async () => {
+    const { fetch, calls } = fakeFetch([json(200, {})]);
+    await new Trakyo({ ...opts(fetch), account: "acc-1" }).keys.self();
+    expect(calls[0]!.init.headers["x-trakyo-account"]).toBe("acc-1");
+  });
+
+  it("needs a key, and says how to get one", () => {
+    const old = process.env.TRAKYO_API_KEY;
+    delete process.env.TRAKYO_API_KEY;
+    expect(() => new Trakyo({ fetch: vi.fn() as never })).toThrow(/npx trakyo init/);
+    process.env.TRAKYO_API_KEY = old;
+  });
+
+  it("reads TRAKYO_API_KEY", async () => {
+    process.env.TRAKYO_API_KEY = "tky_test_env";
+    const { fetch, calls } = fakeFetch([json(200, {})]);
+    await new Trakyo({ fetch, baseURL: "https://api.test" }).keys.self();
+    expect(calls[0]!.init.headers.authorization).toBe("Bearer tky_test_env");
+    delete process.env.TRAKYO_API_KEY;
+  });
+
+  it("createSandbox sends no key and never retries", async () => {
+    const { fetch, calls } = fakeFetch([apiError(503, "sandbox_unavailable")]);
+    await expect(Trakyo.createSandbox({ fetch, baseURL: "https://api.test" })).rejects.toBeInstanceOf(InternalServerError);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.init.headers.authorization).toBeUndefined();
+  });
+});
+
+describe("errors", () => {
+  it("throws a typed error with code, request id and doc link", async () => {
+    const { fetch } = fakeFetch([apiError(401, "invalid_api_key")]);
+    const err = await new Trakyo(opts(fetch)).keys.self().catch((e) => e);
+    expect(err).toBeInstanceOf(AuthenticationError);
+    expect(err).toBeInstanceOf(TrakyoError);
+    expect(err).toMatchObject({ status: 401, code: "invalid_api_key", requestId: "req_1", docUrl: "https://trakyo.io/docs/errors/invalid_api_key" });
+  });
+
+  it("copes with a non-JSON error page", async () => {
+    const { fetch } = fakeFetch([new Response("<html>bad gateway</html>", { status: 502 }), new Response("x", { status: 502 }), new Response("x", { status: 502 })]);
+    const err = await new Trakyo(opts(fetch)).keys.self().catch((e) => e);
+    expect(err).toBeInstanceOf(InternalServerError);
+    expect(err.code).toBe("http_502");
+  });
+});
+
+describe("retries", () => {
+  it("retries a GET on 5xx", async () => {
+    const { fetch, calls } = fakeFetch([apiError(503, "unavailable"), json(200, { ok: 1 }, {})]);
+    vi.useFakeTimers();
+    const p = new Trakyo(opts(fetch)).keys.self();
+    await vi.runAllTimersAsync();
+    vi.useRealTimers();
+    expect(await p).toEqual({ ok: 1 });
+    expect(calls[1]!.init.headers["x-trakyo-retry-count"]).toBe("1");
+  });
+
+  it("gives up after maxRetries with the last error", async () => {
+    const { fetch, calls } = fakeFetch([apiError(429, "rate_limited"), apiError(429, "rate_limited")]);
+    const t = new Trakyo({ ...opts(fetch), maxRetries: 1 });
+    vi.useFakeTimers();
+    const p = t.keys.self().catch((e) => e);
+    await vi.runAllTimersAsync();
+    vi.useRealTimers();
+    expect(await p).toBeInstanceOf(RateLimitError);
+    expect(calls).toHaveLength(2);
+  });
+
+  it("never retries a 409 (an Idempotency-Key still in flight)", async () => {
+    const { fetch, calls } = fakeFetch([apiError(409, "idempotency_in_progress")]);
+    const err = await new Trakyo(opts(fetch)).conversions.create({} as never).catch((e) => e);
+    expect(err).toBeInstanceOf(ConflictError);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("gives a conversion one Idempotency-Key, the same on every retry", async () => {
+    const { fetch, calls } = fakeFetch([apiError(500, "internal"), new TypeError("socket hang up"), json(201, { id: "c1" })]);
+    vi.useFakeTimers();
+    const p = new Trakyo(opts(fetch)).conversions.create({} as never);
+    await vi.runAllTimersAsync();
+    vi.useRealTimers();
+    expect(await p).toEqual({ id: "c1" });
+    const keys = calls.map((c) => c.init.headers["idempotency-key"]);
+    expect(keys[0]).toMatch(/^trakyo-node-/);
+    expect(new Set(keys).size).toBe(1);
+  });
+
+  it("keeps a caller's Idempotency-Key", async () => {
+    const { fetch, calls } = fakeFetch([json(201, {})]);
+    await new Trakyo(opts(fetch)).conversions.create({} as never, { idempotencyKey: "order-42" });
+    expect(calls[0]!.init.headers["idempotency-key"]).toBe("order-42");
+  });
+
+  it("does not replay a link POST after a 5xx: the link may exist", async () => {
+    const { fetch, calls } = fakeFetch([apiError(500, "internal")]);
+    const err = await new Trakyo(opts(fetch)).links.create({ url: "u", content_item_id: "c" }).catch((e) => e);
+    expect(err).toBeInstanceOf(InternalServerError);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.init.headers["idempotency-key"]).toBeUndefined();
+  });
+
+  it("does retry a link POST on 429: nothing was written", async () => {
+    const { fetch, calls } = fakeFetch([apiError(429, "rate_limited", {}), json(201, { key: "k" })]);
+    vi.useFakeTimers();
+    const p = new Trakyo(opts(fetch)).links.create({ url: "u", content_item_id: "c" });
+    await vi.runAllTimersAsync();
+    vi.useRealTimers();
+    expect(await p).toEqual({ key: "k" });
+    expect(calls).toHaveLength(2);
+  });
+
+  it("does not replay a link POST after a dropped connection", async () => {
+    const { fetch, calls } = fakeFetch([new TypeError("ECONNRESET")]);
+    const err = await new Trakyo(opts(fetch)).links.create({ url: "u", content_item_id: "c" }).catch((e) => e);
+    expect(err).toBeInstanceOf(TrakyoConnectionError);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("times out", async () => {
+    const hang = vi.fn((_u: string, init: RequestInit) => new Promise<Response>((_, reject) => {
+      init.signal!.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+    }));
+    const err = await new Trakyo({ ...opts(hang as never), timeoutMs: 20, maxRetries: 0 }).keys.self().catch((e) => e);
+    expect(err).toBeInstanceOf(TrakyoTimeoutError);
+  });
+
+  it("stops at once when the caller aborts", async () => {
+    const ac = new AbortController();
+    const hang = vi.fn((_u: string, init: RequestInit) => new Promise<Response>((_, reject) => {
+      init.signal!.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+    }));
+    const p = new Trakyo(opts(hang as never)).keys.self({ signal: ac.signal }).catch((e) => e);
+    ac.abort();
+    expect((await p).name).toBe("AbortError");
+    expect(hang).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("pagination", () => {
+  it("follows next_cursor", async () => {
+    const { fetch, calls } = fakeFetch([
+      json(200, { data: [{ id: "1" }, { id: "2" }], has_more: true, next_cursor: "c2" }),
+      json(200, { data: [{ id: "3" }], has_more: false, next_cursor: null }),
+    ]);
+    const ids: unknown[] = [];
+    for await (const l of new Trakyo(opts(fetch)).paginate("/v1/leads", { query: { limit: 2 } })) ids.push(l.id);
+    expect(ids).toEqual(["1", "2", "3"]);
+    expect(calls[1]!.url).toBe("https://api.test/v1/leads?limit=2&starting_after=c2");
+  });
+
+  it("builds the links cursor from the last row", () => {
+    expect(nextQuery("/v1/links", {}, { has_more: true }, [{ domain_id: "d", key: "k" }])).toEqual({ starting_after: "d:k" });
+  });
+  it("uses after= for cursor endpoints and offset= for offset ones", () => {
+    expect(nextQuery("/v1/leads/hot-events", {}, { has_more: true, cursor: "z" }, [1])).toEqual({ after: "z" });
+    expect(nextQuery("/v1/content", { limit: 2 }, { has_more: true }, [1, 2])).toEqual({ limit: 2, offset: 2 });
+    expect(nextQuery("/v1/domains", {}, { has_more: true }, [1])).toBeUndefined();
+  });
+});
+
+describe("helpers", () => {
+  it("refuses a missing path param", () => {
+    expect(() => buildPath("/v1/leads/{id}", {})).toThrow(/Missing path parameter "id"/);
+  });
+  it("repeats array query values", () => {
+    expect(buildQuery({ a: [1, 2], b: null })).toBe("?a=1&a=2");
+  });
+  it("the low-level client works without a key (sandbox only)", () => {
+    expect(() => new TrakyoClient({ fetch: vi.fn() as never })).not.toThrow();
+  });
+});
+
+describe("sites", () => {
+  it("adds and removes another site", async () => {
+    const { fetch, calls } = fakeFetch([json(201, { domain: "shop.com" }), new Response(null, { status: 204 })]);
+    const t = new Trakyo(opts(fetch));
+    await t.sites.add("shop.com");
+    expect(calls[0]!.url).toBe("https://api.test/v1/form-capture/sites");
+    expect(calls[0]!.init.body).toBe('{"domain":"shop.com"}');
+    await t.sites.remove("shop.com");
+    expect(calls[1]!.init.method).toBe("DELETE");
+  });
+});

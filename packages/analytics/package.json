@@ -1,0 +1,34 @@
+{
+  "name": "@trakyo/analytics",
+  "version": "0.1.0",
+  "description": "Trakyo's tracking script for apps: inject it, track conversions, identify visitors, read the visitor id. Includes a React component.",
+  "license": "MIT",
+  "type": "module",
+  "homepage": "https://trakyo.io/docs",
+  "repository": { "type": "git", "url": "git+https://github.com/Trakyo/trakyo-js.git", "directory": "packages/analytics" },
+  "keywords": ["trakyo", "analytics", "attribution", "tracking", "react", "nextjs"],
+  "sideEffects": false,
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+      "require": { "types": "./dist/index.d.cts", "default": "./dist/index.cjs" }
+    },
+    "./react": {
+      "import": { "types": "./dist/react.d.ts", "default": "./dist/react.js" },
+      "require": { "types": "./dist/react.d.cts", "default": "./dist/react.cjs" }
+    },
+    "./package.json": "./package.json"
+  },
+  "files": ["dist", "README.md", "LICENSE"],
+  "peerDependencies": { "react": ">=18" },
+  "peerDependenciesMeta": { "react": { "optional": true } },
+  "devDependencies": { "@types/react": "^19.2.0", "react": "^19.2.0", "react-dom": "^19.2.0", "@types/react-dom": "^19.2.0", "jsdom": "^26.0.0" },
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  }
+}
