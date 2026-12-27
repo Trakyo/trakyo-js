@@ -37,7 +37,7 @@ export class Trakyo extends TrakyoClient {
    * @see https://trakyo.io/docs/sandbox
    */
   static createSandbox(options: Omit<TrakyoOptions, "apiKey" | "account"> = {}): Promise<ResponseBody<"/v1/sandbox", "post">> {
-    return new TrakyoClient({ ...options, apiKey: undefined }).post("/v1/sandbox", { maxRetries: 0 } as never);
+    return new TrakyoClient({ ...options, noAuth: true }).post("/v1/sandbox", { maxRetries: 0 } as never);
   }
 
   readonly links = {
@@ -96,13 +96,16 @@ export class Trakyo extends TrakyoClient {
   async *paginate<P extends PathsFor<"get">>(path: P, ...args: OptionsArg<P, "get">): AsyncGenerator<Item<ResponseBody<P, "get">>> {
     const base = (args[0] ?? {}) as { query?: Record<string, unknown> } & CommonOptions;
     let query: Record<string, unknown> = { ...(base.query ?? {}) };
+    const seen = new Set<string>([JSON.stringify(query)]);
     for (;;) {
       const page = (await this.request("get", path, { ...base, query })) as Page;
       const data = page.data ?? [];
       for (const item of data) yield item as Item<ResponseBody<P, "get">>;
       if (!page.has_more || data.length === 0) return;
       const next = nextQuery(path, query, page, data);
-      if (!next) return;
+      // A cursor that does not move would loop forever: stop instead.
+      if (!next || seen.has(JSON.stringify(next))) return;
+      seen.add(JSON.stringify(next));
       query = next;
     }
   }

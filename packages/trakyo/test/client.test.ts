@@ -64,6 +64,19 @@ describe("requests", () => {
     delete process.env.TRAKYO_API_KEY;
   });
 
+  it("createSandbox sends no key even when TRAKYO_API_KEY is set", async () => {
+    process.env.TRAKYO_API_KEY = "tky_live_real";
+    const { fetch, calls } = fakeFetch([json(201, {})]);
+    await Trakyo.createSandbox({ fetch, baseURL: "https://api.test" });
+    expect(calls[0]!.init.headers.authorization).toBeUndefined();
+    delete process.env.TRAKYO_API_KEY;
+  });
+
+  it("refuses to send a key over plain http, except to localhost", () => {
+    expect(() => new Trakyo({ apiKey: "k", fetch: vi.fn() as never, baseURL: "http://api.example.com" })).toThrow(/https/);
+    expect(() => new Trakyo({ apiKey: "k", fetch: vi.fn() as never, baseURL: "http://127.0.0.1:8790" })).not.toThrow();
+  });
+
   it("createSandbox sends no key and never retries", async () => {
     const { fetch, calls } = fakeFetch([apiError(503, "sandbox_unavailable")]);
     await expect(Trakyo.createSandbox({ fetch, baseURL: "https://api.test" })).rejects.toBeInstanceOf(InternalServerError);
@@ -111,11 +124,71 @@ describe("retries", () => {
     expect(calls).toHaveLength(2);
   });
 
-  it("never retries a 409 (an Idempotency-Key still in flight)", async () => {
-    const { fetch, calls } = fakeFetch([apiError(409, "idempotency_in_progress")]);
-    const err = await new Trakyo(opts(fetch)).conversions.create({} as never).catch((e) => e);
+  it("waits out a 409 on an idempotent write (the same key still in flight), same key", async () => {
+    const { fetch, calls } = fakeFetch([apiError(409, "idempotency_in_progress"), json(201, { id: "c1" })]);
+    vi.useFakeTimers();
+    const p = new Trakyo(opts(fetch)).conversions.create({} as never);
+    await vi.runAllTimersAsync();
+    vi.useRealTimers();
+    expect(await p).toEqual({ id: "c1" });
+    expect(calls[0]!.init.headers["idempotency-key"]).toBe(calls[1]!.init.headers["idempotency-key"]);
+  });
+
+  it("a 409 that outlasts the retries says which key to re-send with", async () => {
+    const { fetch } = fakeFetch([apiError(409, "x"), apiError(409, "x"), apiError(409, "x")]);
+    vi.useFakeTimers();
+    const p = new Trakyo(opts(fetch)).conversions.create({} as never, { idempotencyKey: "order-7" }).catch((e) => e);
+    await vi.runAllTimersAsync();
+    vi.useRealTimers();
+    const err = await p;
+    expect(err).toBeInstanceOf(ConflictError);
+    expect(err.idempotencyKey).toBe("order-7");
+  });
+
+  it("never retries a 409 elsewhere (a real conflict)", async () => {
+    const { fetch, calls } = fakeFetch([apiError(409, "slug_taken")]);
+    const err = await new Trakyo(opts(fetch)).links.create({ url: "u", content_item_id: "c" }).catch((e) => e);
     expect(err).toBeInstanceOf(ConflictError);
     expect(calls).toHaveLength(1);
+  });
+
+  it("hands a Retry-After over a minute to the caller instead of sleeping", async () => {
+    const { fetch, calls } = fakeFetch([json(429, { error: { code: "rate_limited", message: "m" } }, { "retry-after": "3600" })]);
+    const err = await new Trakyo(opts(fetch)).keys.self().catch((e) => e);
+    expect(err).toBeInstanceOf(RateLimitError);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("a retried DELETE that finds the thing gone succeeded", async () => {
+    const { fetch } = fakeFetch([apiError(503, "x"), apiError(404, "not_found")]);
+    vi.useFakeTimers();
+    const p = new Trakyo(opts(fetch)).links.delete("d", "k");
+    await vi.runAllTimersAsync();
+    vi.useRealTimers();
+    expect(await p).toBeUndefined();
+  });
+
+  it("a first DELETE's 404 is still an error", async () => {
+    const { fetch } = fakeFetch([apiError(404, "not_found")]);
+    await expect(new Trakyo(opts(fetch)).links.delete("d", "k")).rejects.toThrow(/not_found/);
+  });
+
+  it("the timeout covers a body that stalls", async () => {
+    const stall = vi.fn((_u: string, init: RequestInit) => {
+      const body = new ReadableStream({ start(c) { init.signal!.addEventListener("abort", () => c.error(new DOMException("aborted", "AbortError"))); } });
+      return Promise.resolve(new Response(body, { status: 200 }));
+    });
+    const err = await new Trakyo({ ...opts(stall as never), timeoutMs: 30, maxRetries: 0 }).keys.self().catch((e) => e);
+    expect(err).toBeInstanceOf(TrakyoTimeoutError);
+  });
+
+  it("client-level headers of any case: the caller's Idempotency-Key wins, no doubled Authorization", async () => {
+    const { fetch, calls } = fakeFetch([json(201, {})]);
+    await new Trakyo({ ...opts(fetch), headers: { "Idempotency-Key": "stable-1", Authorization: "Bearer other" } }).conversions.create({} as never);
+    const h = calls[0]!.init.headers;
+    expect(h["idempotency-key"]).toBe("stable-1");
+    expect(Object.keys(h).filter((k) => k.toLowerCase() === "authorization")).toHaveLength(1);
+    expect(Object.keys(h).filter((k) => k.toLowerCase() === "idempotency-key")).toHaveLength(1);
   });
 
   it("gives a conversion one Idempotency-Key, the same on every retry", async () => {
@@ -191,6 +264,15 @@ describe("pagination", () => {
     for await (const l of new Trakyo(opts(fetch)).paginate("/v1/leads", { query: { limit: 2 } })) ids.push(l.id);
     expect(ids).toEqual(["1", "2", "3"]);
     expect(calls[1]!.url).toBe("https://api.test/v1/leads?limit=2&starting_after=c2");
+  });
+
+  it("stops when the server repeats its cursor", async () => {
+    const page = () => json(200, { data: [{ id: "1" }], has_more: true, next_cursor: "same" });
+    const { fetch, calls } = fakeFetch([page(), page(), page(), page()]);
+    let n = 0;
+    for await (const _ of new Trakyo(opts(fetch)).paginate("/v1/leads")) n++;
+    expect(calls).toHaveLength(2);
+    expect(n).toBe(2);
   });
 
   it("builds the links cursor from the last row", () => {

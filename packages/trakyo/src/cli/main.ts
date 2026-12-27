@@ -1,8 +1,9 @@
-import { existsSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { existsSync, realpathSync } from "node:fs";
+import { chmod, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { DEFAULT_BASE_URL, TrakyoClient, VERSION } from "../client.js";
+import { DEFAULT_BASE_URL, VERSION } from "../client.js";
 import { TrakyoAPIError, TrakyoError } from "../errors.js";
 import { Trakyo } from "../trakyo.js";
 import { configPath, deleteConfig, gitignoreCovers, keyFromDotenv, readConfig, upsertDotenv, writeConfig } from "./config.js";
@@ -12,7 +13,7 @@ const HELP = `trakyo ${VERSION}: attribution for your app, from the terminal
 
 Usage
   npx trakyo init              Make a free test workspace and save its key to .env
-  npx trakyo login [--key K]   Save an API key you already have
+  npx trakyo login             Save an API key you already have (asks; or --key - to pipe it)
   npx trakyo whoami            Show the key in use and its account
   npx trakyo claim             Print a fresh link to keep your test workspace
   npx trakyo api <METHOD> <path> [--data JSON]   Call any endpoint
@@ -35,6 +36,7 @@ interface Io {
   fetch?: typeof fetch;
   configFile?: string;
   prompt?: (q: string) => Promise<string>;
+  readStdin?: () => Promise<string>;
 }
 
 type Flags = {
@@ -98,9 +100,17 @@ export async function run(argv: string[], io: Io): Promise<number> {
           try { body = JSON.parse(flags.data); } catch { io.err("--data is not valid JSON."); return 2; }
         }
         const t = await client(flags, io, baseURL, configFile);
-        const [p, q] = path.split("?", 2);
-        const query = q ? Object.fromEntries(new URLSearchParams(q)) : undefined;
-        const res = await t.request(method.toLowerCase() as never, p!, { query, body });
+        const at = path.indexOf("?");
+        const p = at === -1 ? path : path.slice(0, at);
+        let query: Record<string, string | string[]> | undefined;
+        if (at !== -1) {
+          query = {};
+          for (const [k, v] of new URLSearchParams(path.slice(at + 1))) {
+            const prev = query[k];
+            query[k] = prev === undefined ? v : Array.isArray(prev) ? [...prev, v] : [prev, v];
+          }
+        }
+        const res = await t.request(method.toLowerCase() as never, p, { query, body });
         io.out(JSON.stringify(res, null, 2));
         return 0;
       }
@@ -134,7 +144,14 @@ async function init(flags: Flags, io: Io, baseURL: string, emit: Emit): Promise<
 
   const ws = await Trakyo.createSandbox({ baseURL, fetch: io.fetch, userAgent: `trakyo-cli/${VERSION}` });
   const after = upsertDotenv(before, ws.api_key, true)!;
-  await writeFile(path, after, { mode: 0o600 });
+  try {
+    await writeFile(path, after, { mode: 0o600 });
+    await chmod(path, 0o600); // mode only applies to a new file; an old .env may be 0644
+  } catch (e) {
+    // The key exists nowhere else: hand it over rather than lose the workspace.
+    io.err(`Could not write ${file} (${(e as Error).message}). Your key, shown once: ${ws.api_key}\nKeep it: ${ws.claim_url}`);
+    return 1;
+  }
 
   const gi = join(io.cwd, ".gitignore");
   const ignored = existsSync(gi) && gitignoreCovers(await readFile(gi, "utf8"), file);
@@ -163,9 +180,9 @@ async function init(flags: Flags, io: Io, baseURL: string, emit: Emit): Promise<
 }
 
 async function login(flags: Flags, io: Io, baseURL: string, configFile: string, emit: Emit): Promise<number> {
-  let key = flags.key ?? io.env.TRAKYO_API_KEY;
+  let key = flags.key === "-" ? (io.readStdin ? (await io.readStdin()).trim() : undefined) : (flags.key ?? io.env.TRAKYO_API_KEY);
   if (!key) {
-    if (!io.prompt) { io.err("No key. Pass --key, or set TRAKYO_API_KEY."); return 2; }
+    if (!io.prompt) { io.err("No key. Pipe it in (`… | npx trakyo login --key -`), or set TRAKYO_API_KEY."); return 2; }
     io.err("Paste an API key (from https://app.trakyo.io/api-mcp). It won't be shown.");
     key = (await io.prompt("API key: ")).trim();
   }
@@ -207,15 +224,30 @@ function fail(e: unknown, io: Io, json?: boolean): number {
 
 const indent = (s: string, n: number) => s.split("\n").map((l) => " ".repeat(n) + l).join("\n");
 
-// Run when executed as the bin (not when imported by tests).
-const isMain = typeof process !== "undefined" && process.argv[1] && /(?:^|[\\/])(cli\.js|main\.ts|trakyo)$/.test(process.argv[1]);
-if (isMain && !process.env.VITEST) {
-  void TrakyoClient;
+// Run when executed as the bin, under any name or symlink (not when imported by tests).
+function isMain(): boolean {
+  try {
+    return !!process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+async function readAll(): Promise<string> {
+  let s = "";
+  for await (const chunk of process.stdin) s += chunk;
+  return s;
+}
+
+if (!process.env.VITEST && isMain()) {
   run(process.argv.slice(2), {
     out: (s) => process.stdout.write(s + "\n"),
     err: (s) => process.stderr.write(s + "\n"),
     cwd: process.cwd(),
     env: process.env,
     prompt: process.stdin.isTTY ? promptHidden : undefined,
-  }).then((code) => process.exit(code));
+    readStdin: process.stdin.isTTY ? undefined : readAll,
+  }).then((code) => {
+    process.exitCode = code; // let stdout drain; process.exit can cut a piped answer short
+  });
 }

@@ -34,6 +34,11 @@ describe("inject", () => {
     expect(scriptUrl({ host: "https://go.acme.com/" })).toBe("https://go.acme.com/api/js/latest.js");
     expect(scriptUrl({ src: "https://cdn.acme.com/t.js" })).toBe("https://cdn.acme.com/t.js");
   });
+  it("loads only an https src", () => {
+    expect(() => scriptUrl({ src: "data:text/javascript,alert(1)" })).toThrow(/https/);
+    expect(() => scriptUrl({ src: "http://cdn.acme.com/t.js" })).toThrow(/https/);
+    expect(() => scriptUrl({ src: "javascript:alert(1)" })).toThrow(/https/);
+  });
   it("refuses a host that could inject markup", () => {
     expect(() => scriptUrl({ host: 'x"><img src=x>' })).toThrow(/not a hostname/);
   });
@@ -75,6 +80,22 @@ describe("calls", () => {
     expect(await getTrakyoId(30)).toBe("v_123");
     delete w.trakyo_id;
     expect(await getTrakyoId(30)).toBeNull();
+  });
+});
+
+describe("waiting", () => {
+  it("stops polling when aborted, and clamps an endless timeout", async () => {
+    vi.useFakeTimers();
+    const ac = new AbortController();
+    const p = getTrakyoId(Infinity, ac.signal);
+    await vi.advanceTimersByTimeAsync(200);
+    ac.abort();
+    expect(await p).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+    const q = getTrakyoId(Infinity);
+    await vi.advanceTimersByTimeAsync(61_000);
+    expect(await q).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
 

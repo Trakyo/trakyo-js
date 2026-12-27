@@ -26,6 +26,11 @@ export class TrakyoAPIError extends TrakyoError {
   readonly param: string | undefined;
   readonly body: ApiErrorBody;
   readonly headers: Headers;
+  /**
+   * The Idempotency-Key the request carried, when it had one. Re-send a failed write with this
+   * same key (`idempotencyKey` option) and it can never be counted twice.
+   */
+  idempotencyKey?: string;
 
   constructor(status: number, body: ApiErrorBody, headers: Headers) {
     super(`${status} ${body.code}: ${body.message}`);

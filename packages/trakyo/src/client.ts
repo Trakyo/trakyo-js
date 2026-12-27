@@ -30,6 +30,8 @@ export interface TrakyoOptions {
   headers?: Record<string, string>;
   /** Added to the User-Agent, e.g. `my-app/1.2.0`. */
   userAgent?: string;
+  /** Send no key at all, even if TRAKYO_API_KEY is set (the sandbox call). */
+  noAuth?: boolean;
 }
 
 /**
@@ -73,13 +75,16 @@ const sleep = (ms: number, signal?: AbortSignal) =>
     signal?.addEventListener("abort", () => { clearTimeout(t); reject(signal.reason); }, { once: true });
   });
 
-/** `Retry-After` (seconds or an HTTP date) in ms, capped at a minute. */
-function retryAfterMs(headers: Headers | undefined): number | undefined {
+/** The longest `Retry-After` the SDK waits out itself; a longer one is handed to the caller. */
+export const MAX_RETRY_AFTER_MS = 60_000;
+
+/** `Retry-After` (seconds or an HTTP date) in ms. */
+export function retryAfterMs(headers: Headers | undefined): number | undefined {
   const raw = headers?.get("retry-after");
   if (!raw) return undefined;
   const secs = Number(raw);
   const ms = Number.isFinite(secs) ? secs * 1000 : Date.parse(raw) - Date.now();
-  return Number.isFinite(ms) && ms >= 0 ? Math.min(ms, 60_000) : undefined;
+  return Number.isFinite(ms) && ms >= 0 ? ms : undefined;
 }
 
 /** min(0.5 s × 2ⁿ, 8 s), with up to 25 % taken off at random so retrying clients spread out. */
@@ -125,15 +130,18 @@ export class TrakyoClient {
   private readonly userAgent: string;
 
   constructor(options: TrakyoOptions = {}) {
-    this.apiKey = options.apiKey ?? env("TRAKYO_API_KEY");
+    this.apiKey = options.noAuth ? undefined : (options.apiKey ?? env("TRAKYO_API_KEY"));
     this.baseURL = (options.baseURL ?? env("TRAKYO_BASE_URL") ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
+    if (!/^https:\/\//i.test(this.baseURL) && !/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(this.baseURL)) {
+      throw new TrakyoError(`baseURL must be https (or http on localhost): ${this.baseURL}`);
+    }
     this.account = options.account;
     this.timeoutMs = options.timeoutMs ?? 60_000;
     this.maxRetries = Math.max(0, options.maxRetries ?? 2);
     const f = options.fetch ?? (globalThis as { fetch?: typeof fetch }).fetch;
     if (!f) throw new TrakyoError("No fetch available. Use Node 20+ or pass `fetch` to the client.");
     this.fetchImpl = f;
-    this.extraHeaders = options.headers ?? {};
+    this.extraHeaders = lowerKeys(options.headers);
     this.userAgent = [`trakyo-node/${VERSION}`, options.userAgent].filter(Boolean).join(" ");
   }
 
@@ -181,12 +189,16 @@ export class TrakyoClient {
 
     for (let attempt = 0; ; attempt++) {
       if (attempt > 0) headers["x-trakyo-retry-count"] = String(attempt);
-      let res: Response;
       const timeout = new AbortController();
+      // One timer per attempt, covering the response body too: a server that sends headers and
+      // then stalls still times out.
       const timer = setTimeout(() => timeout.abort(), timeoutMs);
       const signal = options.signal ? anySignal([options.signal, timeout.signal]) : timeout.signal;
+      let res: Response;
+      let text: string;
       try {
         res = await this.fetchImpl(url, { method: verb, headers, body, signal });
+        text = res.status === 204 ? "" : await res.text();
       } catch (err) {
         clearTimeout(timer);
         if (options.signal?.aborted) throw err;
@@ -201,27 +213,30 @@ export class TrakyoClient {
       }
       clearTimeout(timer);
 
-      if (res.ok) {
-        if (res.status === 204) return undefined as T;
-        const text = await res.text();
-        return (text ? JSON.parse(text) : undefined) as T;
-      }
+      if (res.ok) return (text ? JSON.parse(text) : undefined) as T;
 
+      // A DELETE retried after a lost answer finds the thing already gone: the first one worked.
+      if (res.status === 404 && verb === "DELETE" && attempt > 0) return undefined as T;
+
+      const wait = retryAfterMs(res.headers);
       const retryable =
         res.status === 429 || // the rate limiter answers before the handler runs: nothing was written
+        // 409 on an idempotent write: the same key is still being processed (an earlier attempt
+        // that timed out on our side). Waiting gets its answer; giving up invites a re-send.
+        (res.status === 409 && honorsKey) ||
         ((res.status === 408 || res.status >= 500) && replaySafe);
-      if (attempt < maxRetries && retryable) {
-        await res.body?.cancel().catch(() => {});
-        await sleep(retryAfterMs(res.headers) ?? backoffMs(attempt), options.signal);
+      if (attempt < maxRetries && retryable && (wait === undefined || wait <= MAX_RETRY_AFTER_MS)) {
+        await sleep(wait ?? backoffMs(attempt), options.signal);
         continue;
       }
-      throw errorFor(res.status, await readError(res), res.headers);
+      const err = errorFor(res.status, parseError(res, text), res.headers);
+      if (idemKey) (err as { idempotencyKey?: string }).idempotencyKey = idemKey;
+      throw err;
     }
   }
 }
 
-async function readError(res: Response): Promise<ApiErrorBody> {
-  const text = await res.text().catch(() => "");
+function parseError(res: Response, text: string): ApiErrorBody {
   try {
     const parsed = JSON.parse(text) as { error?: ApiErrorBody };
     if (parsed?.error && typeof parsed.error.code === "string") return parsed.error;

@@ -52,6 +52,12 @@ describe("init", () => {
     expect(calls[0]!.init.headers["user-agent"]).toMatch(/trakyo-cli\//);
   });
 
+  it("tightens an existing .env to 0600", async () => {
+    await writeFile(join(dir, ".env"), "A=1\n", { mode: 0o644 });
+    expect(await run(["init"], io([json(201, SANDBOX)]))).toBe(0);
+    expect((await stat(join(dir, ".env"))).mode & 0o777).toBe(0o600);
+  });
+
   it("prefers .env.local and keeps what is in it", async () => {
     await writeFile(join(dir, ".env.local"), "OTHER=1");
     await writeFile(join(dir, ".gitignore"), ".env*.local\n");
@@ -109,6 +115,11 @@ describe("login, whoami, logout", () => {
     await expect(stat(join(dir, "cfg", "config.json"))).rejects.toThrow();
   });
 
+  it("reads a piped key with --key -", async () => {
+    expect(await run(["login", "--key", "-"], io([json(200, SELF)], { readStdin: async () => "tky_test_piped\n" }))).toBe(0);
+    expect(calls[0]!.init.headers.authorization).toBe("Bearer tky_test_piped");
+  });
+
   it("asks for the key when none is given", async () => {
     const prompt = vi.fn(async () => "tky_test_typed\n");
     expect(await run(["login"], io([json(200, SELF)], { prompt }))).toBe(0);
@@ -129,6 +140,11 @@ describe("api", () => {
     expect(calls[0]!.url).toBe("https://api.trakyo.io/v1/identify?x=1");
     expect(calls[0]!.init.body).toBe('{"a":1}');
     expect(JSON.parse(out[0]!)).toEqual({ ok: true });
+  });
+  it("keeps the whole query: a second ? and repeated keys", async () => {
+    await writeFile(join(dir, ".env"), "TRAKYO_API_KEY=tky_test_k\n");
+    expect(await run(["api", "GET", "/v1/leads?q=a?b&source=x&source=y"], io([json(200, {})]))).toBe(0);
+    expect(calls[0]!.url).toBe("https://api.trakyo.io/v1/leads?q=a%3Fb&source=x&source=y");
   });
   it("refuses bad JSON and a bad method", async () => {
     expect(await run(["api", "POST", "/v1/x", "--data", "{"], io([]))).toBe(2);
@@ -151,6 +167,16 @@ describe("dotenv helpers", () => {
     expect(upsertDotenv("TRAKYO_API_KEY=old\nB=2\n", "new", false)).toBeUndefined();
     expect(upsertDotenv("TRAKYO_API_KEY=old\nB=2\n", "new", true)).toBe("TRAKYO_API_KEY=new\nB=2\n");
     expect(upsertDotenv("B=2", "new", false)).toBe("B=2\nTRAKYO_API_KEY=new\n");
+  });
+  it("keeps CRLF files intact and replaces every key line on --force", () => {
+    expect(upsertDotenv("A=1\r\nTRAKYO_API_KEY=old\r\nB=2\r\n", "NEW", true)).toBe("A=1\r\nTRAKYO_API_KEY=NEW\r\nB=2\r\n");
+    expect(keyFromDotenv("A=1\r\nTRAKYO_API_KEY=k1\r\n")).toBe("k1");
+    expect(upsertDotenv("TRAKYO_API_KEY=old\nFOO=1\nTRAKYO_API_KEY=old2\n", "NEW", true)).toBe("TRAKYO_API_KEY=NEW\nFOO=1\n");
+    expect(upsertDotenv("TRAKYO_API_KEY=\nTRAKYO_API_KEY=old\n", "NEW", true)).toBe("TRAKYO_API_KEY=NEW\n");
+    expect(upsertDotenv("A=1\r\n", "NEW", false)).toBe("A=1\r\nTRAKYO_API_KEY=NEW\r\n");
+  });
+  it("a directory pattern does not cover the file", () => {
+    expect(gitignoreCovers(".env/\n", ".env")).toBe(false);
   });
   it("knows common .gitignore lines", () => {
     expect(gitignoreCovers(".env\n", ".env")).toBe(true);

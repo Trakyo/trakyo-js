@@ -4,7 +4,7 @@ The official Trakyo SDK and CLI. Track which link, video or ad earned each signu
 TypeScript or the terminal.
 
 ```bash
-npx trakyo init     # a free test workspace, no account needed; saves TRAKYO_API_KEY to .env
+npx trakyo init     # a free test workspace, no account needed; saves TRAKYO_API_KEY to .env.local (if you have one) or .env
 npm install trakyo
 ```
 
@@ -72,7 +72,7 @@ Unclaimed, a test workspace is deleted after 7 days. See [Test workspaces](https
 
 ```text
 npx trakyo init              Make a free test workspace and save its key to .env
-npx trakyo login [--key K]   Save an API key you already have (~/.config/trakyo, mode 600)
+npx trakyo login             Save an API key you already have (~/.config/trakyo, mode 600); asks for it, or pipe it: --key -
 npx trakyo whoami            Show the key in use and its account
 npx trakyo claim             Print a fresh link to keep your test workspace
 npx trakyo api GET /v1/links Call any endpoint (--data '{…}' for a body)

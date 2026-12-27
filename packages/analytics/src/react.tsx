@@ -25,9 +25,9 @@ export function Analytics(props: InjectOptions): null {
 export function useTrakyoId(timeoutMs?: number): string | null {
   const [id, setId] = useState<string | null>(null);
   useEffect(() => {
-    let live = true;
-    void getTrakyoId(timeoutMs).then((v) => { if (live) setId(v); });
-    return () => { live = false; };
+    const ac = new AbortController();
+    void getTrakyoId(timeoutMs, ac.signal).then((v) => { if (!ac.signal.aborted) setId(v); });
+    return () => ac.abort(); // stop polling on unmount
   }, [timeoutMs]);
   return id;
 }

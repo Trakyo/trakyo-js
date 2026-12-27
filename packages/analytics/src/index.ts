@@ -58,7 +58,11 @@ const win = (): Win | undefined => (typeof window === "undefined" ? undefined : 
 
 /** The script URL for a host, refusing anything that is not a plain hostname. */
 export function scriptUrl(options: InjectOptions = {}): string {
-  if (options.src) return options.src;
+  if (options.src) {
+    // Only an https script, never a data:, javascript: or http: URL.
+    if (!/^https:\/\/[^/\s"'<>]+\//i.test(options.src)) throw new Error(`@trakyo/analytics: src must be an https URL`);
+    return options.src;
+  }
   const host = (options.host ?? DEFAULT_HOST).trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
   if (!HOST_RE.test(host)) throw new Error(`@trakyo/analytics: "${options.host}" is not a hostname`);
   return `https://${host}/api/js/latest.js`;
@@ -98,20 +102,38 @@ export function inject(options: InjectOptions = {}): void {
   (w.document.head ?? w.document.documentElement).appendChild(el);
 }
 
-/** Resolves with the script's API once it has loaded, or undefined after `timeoutMs`. */
-export function ready(timeoutMs = DEFAULT_WAIT_MS): Promise<TrakyoApi | undefined> {
-  const w = win();
-  if (!w) return Promise.resolve(undefined);
-  if (isLoaded(w)) return Promise.resolve(w.trakyo as TrakyoApi);
+const MAX_WAIT_MS = 60_000;
+
+/**
+ * Poll `read` every 50 ms until it returns a value, `timeoutMs` passes (clamped to a minute), or
+ * `signal` aborts. Always stops its timer.
+ */
+function waitFor<T>(read: () => T | undefined, timeoutMs: number, signal?: AbortSignal): Promise<T | undefined> {
+  const now = read();
+  if (now !== undefined || signal?.aborted) return Promise.resolve(now);
+  const limit = Math.min(Math.max(0, Number.isFinite(timeoutMs) ? timeoutMs : MAX_WAIT_MS), MAX_WAIT_MS);
   return new Promise((resolve) => {
     const started = Date.now();
-    const tick = () => {
-      if (isLoaded(w)) return resolve(w.trakyo as TrakyoApi);
-      if (Date.now() - started >= timeoutMs) return resolve(undefined);
-      setTimeout(tick, 50);
+    const finish = (v: T | undefined) => {
+      clearInterval(timer);
+      signal?.removeEventListener("abort", onAbort);
+      resolve(v);
     };
-    tick();
+    const onAbort = () => finish(undefined);
+    const timer = setInterval(() => {
+      const v = read();
+      if (v !== undefined) finish(v);
+      else if (Date.now() - started >= limit) finish(undefined);
+    }, 50);
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
+}
+
+/** Resolves with the script's API once it has loaded, or undefined after `timeoutMs` (at most a minute). */
+export function ready(timeoutMs = DEFAULT_WAIT_MS, signal?: AbortSignal): Promise<TrakyoApi | undefined> {
+  const w = win();
+  if (!w) return Promise.resolve(undefined);
+  return waitFor(() => (isLoaded(w) ? (w.trakyo as TrakyoApi) : undefined), timeoutMs, signal);
 }
 
 /**
@@ -144,20 +166,9 @@ export async function identify(input: { email?: string; phone?: string }, timeou
  * The visitor id (`trakyo_id`). Save it on your user or order, then send it with server-side
  * conversions (`identity.trakyo_id`): it is what ties a sale to the click that earned it.
  */
-export function getTrakyoId(timeoutMs = DEFAULT_WAIT_MS): Promise<string | null> {
+export async function getTrakyoId(timeoutMs = DEFAULT_WAIT_MS, signal?: AbortSignal): Promise<string | null> {
   const w = win();
-  if (!w) return Promise.resolve(null);
-  const read = () => (typeof w.trakyo_id === "string" && w.trakyo_id ? w.trakyo_id : null);
-  const now = read();
-  if (now) return Promise.resolve(now);
-  return new Promise((resolve) => {
-    const started = Date.now();
-    const tick = () => {
-      const id = read();
-      if (id) return resolve(id);
-      if (Date.now() - started >= timeoutMs) return resolve(null);
-      setTimeout(tick, 50);
-    };
-    tick();
-  });
+  if (!w) return null;
+  const id = await waitFor(() => (typeof w.trakyo_id === "string" && w.trakyo_id ? w.trakyo_id : undefined), timeoutMs, signal);
+  return id ?? null;
 }

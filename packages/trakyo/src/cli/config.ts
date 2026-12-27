@@ -37,7 +37,7 @@ export async function deleteConfig(path = configPath()): Promise<boolean> {
 /** TRAKYO_API_KEY from a dotenv file's text, if set there. */
 export function keyFromDotenv(text: string): string | undefined {
   for (const line of text.split(/\r?\n/)) {
-    const m = line.match(/^\s*(?:export\s+)?TRAKYO_API_KEY\s*=\s*(.*)\s*$/);
+    const m = line.match(/^[ \t]*(?:export[ \t]+)?TRAKYO_API_KEY[ \t]*=[ \t]*(.*?)[ \t]*$/);
     if (m) {
       const v = m[1]!.replace(/^(['"])(.*)\1$/, "$2").trim();
       if (v) return v;
@@ -51,13 +51,20 @@ export function keyFromDotenv(text: string): string | undefined {
  * Returns undefined when the file already has a key and `force` is off.
  */
 export function upsertDotenv(text: string, key: string, force: boolean): string | undefined {
-  const re = /^\s*(?:export\s+)?TRAKYO_API_KEY\s*=.*$/m;
-  if (re.test(text)) {
+  // [ \t], never \s: with the m flag \s would eat the line break before the line (CRLF files).
+  const line = /^[ \t]*(?:export[ \t]+)?TRAKYO_API_KEY[ \t]*=.*?(?=\r?$)/gm;
+  if (line.test(text)) {
     if (!force) return undefined;
-    return text.replace(re, `TRAKYO_API_KEY=${key}`);
+    line.lastIndex = 0;
+    // Every TRAKYO_API_KEY line goes; the new key takes the first one's place.
+    let first = true;
+    return text
+      .replace(line, () => (first ? ((first = false), `TRAKYO_API_KEY=${key}`) : "\u0000"))
+      .replace(/\u0000\r?\n?/g, "");
   }
-  const sep = text === "" || text.endsWith("\n") ? "" : "\n";
-  return `${text}${sep}TRAKYO_API_KEY=${key}\n`;
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const sep = text === "" || text.endsWith("\n") ? "" : eol;
+  return `${text}${sep}TRAKYO_API_KEY=${key}${eol}`;
 }
 
 /**
@@ -72,7 +79,9 @@ export function gitignoreCovers(text: string, name: string): boolean {
     if (!l || l.startsWith("#")) continue;
     const negate = l.startsWith("!");
     if (negate) l = l.slice(1);
-    l = l.replace(/^\//, "").replace(/\/$/, "");
+    // A trailing slash matches directories only, never the file; nested paths are out of scope.
+    if (l.endsWith("/")) continue;
+    l = l.replace(/^\//, "");
     if (l.includes("/")) continue;
     const re = new RegExp("^" + l.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]") + "$");
     if (re.test(name)) ignored = !negate;
