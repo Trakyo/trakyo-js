@@ -168,6 +168,44 @@ describe("retries", () => {
     expect(await p).toBeUndefined();
   });
 
+  it("a DELETE's 404 after only a 429 is still an error (nothing ran)", async () => {
+    const { fetch } = fakeFetch([apiError(429, "rate_limited"), apiError(404, "not_found")]);
+    vi.useFakeTimers();
+    const p = new Trakyo(opts(fetch)).sites.remove("never.example").catch((e) => e);
+    await vi.runAllTimersAsync();
+    vi.useRealTimers();
+    expect((await p).code).toBe("not_found");
+  });
+
+  it("a timeout on an idempotent write carries the key to re-send with", async () => {
+    const hang = vi.fn((_u: string, init: RequestInit) => new Promise<Response>((_, reject) => {
+      init.signal!.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+    }));
+    const err = await new Trakyo({ ...opts(hang as never), timeoutMs: 20, maxRetries: 0 }).conversions.create({} as never, { idempotencyKey: "order-9" }).catch((e) => e);
+    expect(err).toBeInstanceOf(TrakyoTimeoutError);
+    expect(err.idempotencyKey).toBe("order-9");
+    const { fetch } = fakeFetch([new TypeError("ECONNRESET")]);
+    const err2 = await new Trakyo({ ...opts(fetch), maxRetries: 0 }).leads.list().catch((e) => e);
+    expect(err2.idempotencyKey).toBeUndefined();
+  });
+
+  it("a client-wide Idempotency-Key is ignored: each write gets its own", async () => {
+    const { fetch, calls } = fakeFetch([json(201, {}), json(201, {})]);
+    const t = new Trakyo({ ...opts(fetch), headers: { "Idempotency-Key": "shared" } });
+    await t.conversions.create({ event: { external_id: "a" } } as never);
+    await t.conversions.create({ event: { external_id: "b" } } as never);
+    const keys = calls.map((c) => c.init.headers["idempotency-key"]);
+    expect(keys).not.toContain("shared");
+    expect(new Set(keys).size).toBe(2);
+  });
+
+  it("refuses . and .. as path params, and a body on GET", async () => {
+    const t = new Trakyo(opts(vi.fn() as never));
+    await expect(t.links.delete("dom_1", "..")).rejects.toThrow(/cannot be/);
+    await expect(t.leads.get(".")).rejects.toThrow(/cannot be/);
+    await expect(t.request("get", "/v1/keys/self", { body: {} })).rejects.toThrow(/no body|cannot carry/);
+  });
+
   it("a first DELETE's 404 is still an error", async () => {
     const { fetch } = fakeFetch([apiError(404, "not_found")]);
     await expect(new Trakyo(opts(fetch)).links.delete("d", "k")).rejects.toThrow(/not_found/);
@@ -182,11 +220,11 @@ describe("retries", () => {
     expect(err).toBeInstanceOf(TrakyoTimeoutError);
   });
 
-  it("client-level headers of any case: the caller's Idempotency-Key wins, no doubled Authorization", async () => {
+  it("client-level headers of any case: no doubled Authorization or Idempotency-Key", async () => {
     const { fetch, calls } = fakeFetch([json(201, {})]);
-    await new Trakyo({ ...opts(fetch), headers: { "Idempotency-Key": "stable-1", Authorization: "Bearer other" } }).conversions.create({} as never);
+    await new Trakyo({ ...opts(fetch), headers: { "Idempotency-Key": "stable-1", Authorization: "Bearer other" } }).conversions.create({} as never, { headers: { "Idempotency-Key": "per-call" } });
     const h = calls[0]!.init.headers;
-    expect(h["idempotency-key"]).toBe("stable-1");
+    expect(h["idempotency-key"]).toBe("per-call");
     expect(Object.keys(h).filter((k) => k.toLowerCase() === "authorization")).toHaveLength(1);
     expect(Object.keys(h).filter((k) => k.toLowerCase() === "idempotency-key")).toHaveLength(1);
   });

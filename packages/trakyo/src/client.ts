@@ -97,6 +97,8 @@ export function buildPath(template: string, params: Record<string, unknown> | un
   return template.replace(/\{([^}]+)\}/g, (_, name: string) => {
     const v = params?.[name];
     if (v === undefined || v === null || v === "") throw new TrakyoError(`Missing path parameter "${name}" for ${template}`);
+    // "." and ".." survive encodeURIComponent and the URL parser would resolve them to another route.
+    if (v === "." || v === "..") throw new TrakyoError(`Path parameter "${name}" cannot be "${v}"`);
     return encodeURIComponent(String(v));
   });
 }
@@ -141,7 +143,10 @@ export class TrakyoClient {
     const f = options.fetch ?? (globalThis as { fetch?: typeof fetch }).fetch;
     if (!f) throw new TrakyoError("No fetch available. Use Node 20+ or pass `fetch` to the client.");
     this.fetchImpl = f;
-    this.extraHeaders = lowerKeys(options.headers);
+    // A client-wide Idempotency-Key would make every write share one key, so later ones would be
+    // answered with the first's response and never stored. Keys are per call only.
+    const { "idempotency-key": _perClientKey, ...rest } = lowerKeys(options.headers);
+    this.extraHeaders = rest;
     this.userAgent = [`trakyo-node/${VERSION}`, options.userAgent].filter(Boolean).join(" ");
   }
 
@@ -164,6 +169,7 @@ export class TrakyoClient {
   /** Any call, untyped. Prefer get/post/…; this is for endpoints newer than your SDK. */
   async request<T = any>(method: HttpMethod, path: string, options: AnyOptions = {}): Promise<T> {
     const verb = method.toUpperCase();
+    if ((verb === "GET" || verb === "HEAD") && options.body !== undefined) throw new TrakyoError(`${verb} cannot carry a body`);
     const url = this.baseURL + buildPath(path, options.path) + buildQuery(options.query);
     const headers: Record<string, string> = {
       accept: "application/json",
@@ -187,6 +193,10 @@ export class TrakyoClient {
     const timeoutMs = options.timeoutMs ?? this.timeoutMs;
     const body = hasBody ? JSON.stringify(options.body) : undefined;
 
+    // Whether an earlier attempt may have reached the handler (a timeout, a dropped connection, a
+    // 5xx): only then does a DELETE's 404 mean the first one worked.
+    let mayHaveRun = false;
+    const withKey = <E extends TrakyoError>(e: E): E => { if (idemKey) e.idempotencyKey = idemKey; return e; };
     for (let attempt = 0; ; attempt++) {
       if (attempt > 0) headers["x-trakyo-retry-count"] = String(attempt);
       const timeout = new AbortController();
@@ -205,18 +215,19 @@ export class TrakyoClient {
         const timedOut = timeout.signal.aborted;
         // A timeout or a dropped connection may have reached the server: retry only when a replay is safe.
         if (attempt < maxRetries && replaySafe) {
+          mayHaveRun = true;
           await sleep(backoffMs(attempt), options.signal);
           continue;
         }
-        if (timedOut) throw new TrakyoTimeoutError(`${verb} ${path} timed out after ${timeoutMs} ms`, { cause: err });
-        throw new TrakyoConnectionError(`${verb} ${path} failed: ${(err as Error)?.message ?? err}`, { cause: err });
+        if (timedOut) throw withKey(new TrakyoTimeoutError(`${verb} ${path} timed out after ${timeoutMs} ms`, { cause: err }));
+        throw withKey(new TrakyoConnectionError(`${verb} ${path} failed: ${(err as Error)?.message ?? err}`, { cause: err }));
       }
       clearTimeout(timer);
 
       if (res.ok) return (text ? JSON.parse(text) : undefined) as T;
 
       // A DELETE retried after a lost answer finds the thing already gone: the first one worked.
-      if (res.status === 404 && verb === "DELETE" && attempt > 0) return undefined as T;
+      if (res.status === 404 && verb === "DELETE" && mayHaveRun) return undefined as T;
 
       const wait = retryAfterMs(res.headers);
       const retryable =
@@ -226,12 +237,11 @@ export class TrakyoClient {
         (res.status === 409 && honorsKey) ||
         ((res.status === 408 || res.status >= 500) && replaySafe);
       if (attempt < maxRetries && retryable && (wait === undefined || wait <= MAX_RETRY_AFTER_MS)) {
+        if (res.status >= 500 || res.status === 408) mayHaveRun = true;
         await sleep(wait ?? backoffMs(attempt), options.signal);
         continue;
       }
-      const err = errorFor(res.status, parseError(res, text), res.headers);
-      if (idemKey) (err as { idempotencyKey?: string }).idempotencyKey = idemKey;
-      throw err;
+      throw withKey(errorFor(res.status, parseError(res, text), res.headers));
     }
   }
 }

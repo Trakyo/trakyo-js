@@ -16,7 +16,12 @@ export * from "./index.js";
 export function Analytics(props: InjectOptions): null {
   const { host, src } = props;
   useEffect(() => {
-    inject({ host, src });
+    try {
+      inject({ host, src });
+    } catch (e) {
+      // A bad host must never take the page down: say so and skip tracking.
+      console.error(e);
+    }
   }, [host, src]);
   return null;
 }

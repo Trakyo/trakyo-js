@@ -96,6 +96,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
           return 2;
         }
         let body: unknown;
+        if (flags.data !== undefined && /^get$/i.test(method)) { io.err("A GET carries no body: put parameters in the query (?a=1)."); return 2; }
         if (flags.data !== undefined) {
           try { body = JSON.parse(flags.data); } catch { io.err("--data is not valid JSON."); return 2; }
         }
@@ -145,6 +146,7 @@ async function init(flags: Flags, io: Io, baseURL: string, emit: Emit): Promise<
   const ws = await Trakyo.createSandbox({ baseURL, fetch: io.fetch, userAgent: `trakyo-cli/${VERSION}` });
   const after = upsertDotenv(before, ws.api_key, true)!;
   try {
+    if (existsSync(path)) await chmod(path, 0o600); // tighten an old file before the key goes in
     await writeFile(path, after, { mode: 0o600 });
     await chmod(path, 0o600); // mode only applies to a new file; an old .env may be 0644
   } catch (e) {
@@ -193,7 +195,9 @@ async function login(flags: Flags, io: Io, baseURL: string, configFile: string, 
   const t = new Trakyo({ apiKey: key, baseURL, fetch: io.fetch, userAgent: `trakyo-cli/${VERSION}` });
   const self = (await t.keys.self()) as KeySelf;
   const cfg = await readConfig(configFile);
-  await writeConfig({ ...cfg, apiKey: key, ...(baseURL !== DEFAULT_BASE_URL ? { baseURL } : {}) }, configFile);
+  const { baseURL: _old, ...keep } = cfg;
+  // The key was checked on this host: store it with this host, the default one included.
+  await writeConfig({ ...keep, apiKey: key, ...(baseURL !== DEFAULT_BASE_URL ? { baseURL } : {}) }, configFile);
   emit(`Saved to ${configFile}.\n${describeKey(self)}`, { saved_to: configFile, key: self });
   return 0;
 }

@@ -21,6 +21,7 @@ export async function readConfig(path = configPath()): Promise<StoredConfig> {
 
 export async function writeConfig(cfg: StoredConfig, path = configPath()): Promise<void> {
   await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+  await chmod(path, 0o600).catch(() => {}); // tighten an old file before the key goes in
   await writeFile(path, JSON.stringify(cfg, null, 2) + "\n", { mode: 0o600 });
   await chmod(path, 0o600);
 }
@@ -39,7 +40,10 @@ export function keyFromDotenv(text: string): string | undefined {
   for (const line of text.split(/\r?\n/)) {
     const m = line.match(/^[ \t]*(?:export[ \t]+)?TRAKYO_API_KEY[ \t]*=[ \t]*(.*?)[ \t]*$/);
     if (m) {
-      const v = m[1]!.replace(/^(['"])(.*)\1$/, "$2").trim();
+      const raw = m[1]!;
+      const quoted = raw.match(/^(['"])(.*)\1$/);
+      // Unquoted: an inline "# comment" is not part of the value (as dotenv reads it).
+      const v = (quoted ? quoted[2]! : raw.replace(/\s+#.*$/, "")).trim();
       if (v) return v;
     }
   }

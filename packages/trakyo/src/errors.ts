@@ -13,6 +13,12 @@ export interface ApiErrorBody {
 /** Base class: every error this SDK throws is a TrakyoError. */
 export class TrakyoError extends Error {
   override name = "TrakyoError";
+  /**
+   * The Idempotency-Key the failed request carried, when it had one. A timeout or a dropped
+   * connection may still have been stored: re-send with this same key (the `idempotencyKey`
+   * option) and the write can never be counted twice.
+   */
+  idempotencyKey?: string;
 }
 
 /** The API answered with an error status. `code` is stable; switch on it, not on `message`. */
@@ -26,11 +32,6 @@ export class TrakyoAPIError extends TrakyoError {
   readonly param: string | undefined;
   readonly body: ApiErrorBody;
   readonly headers: Headers;
-  /**
-   * The Idempotency-Key the request carried, when it had one. Re-send a failed write with this
-   * same key (`idempotencyKey` option) and it can never be counted twice.
-   */
-  idempotencyKey?: string;
 
   constructor(status: number, body: ApiErrorBody, headers: Headers) {
     super(`${status} ${body.code}: ${body.message}`);

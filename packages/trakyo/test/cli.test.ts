@@ -146,6 +146,15 @@ describe("api", () => {
     expect(await run(["api", "GET", "/v1/leads?q=a?b&source=x&source=y"], io([json(200, {})]))).toBe(0);
     expect(calls[0]!.url).toBe("https://api.trakyo.io/v1/leads?q=a%3Fb&source=x&source=y");
   });
+  it("refuses --data on a GET", async () => {
+    expect(await run(["api", "GET", "/v1/keys/self", "--data", "{}"], io([]))).toBe(2);
+    expect(calls).toHaveLength(0);
+  });
+  it("login on the default host forgets an old staging host", async () => {
+    expect(await run(["login", "--key", "tky_test_a", "--base-url", "https://api-staging.trakyo.io"], io([json(200, SELF)]))).toBe(0);
+    expect(await run(["login", "--key", "tky_live_b", "--base-url", "https://api.trakyo.io"], io([json(200, SELF)]))).toBe(0);
+    expect(JSON.parse(await readFile(join(dir, "cfg", "config.json"), "utf8"))).toEqual({ apiKey: "tky_live_b" });
+  });
   it("refuses bad JSON and a bad method", async () => {
     expect(await run(["api", "POST", "/v1/x", "--data", "{"], io([]))).toBe(2);
     expect(await run(["api", "FETCH", "/v1/x"], io([]))).toBe(2);
@@ -174,6 +183,10 @@ describe("dotenv helpers", () => {
     expect(upsertDotenv("TRAKYO_API_KEY=old\nFOO=1\nTRAKYO_API_KEY=old2\n", "NEW", true)).toBe("TRAKYO_API_KEY=NEW\nFOO=1\n");
     expect(upsertDotenv("TRAKYO_API_KEY=\nTRAKYO_API_KEY=old\n", "NEW", true)).toBe("TRAKYO_API_KEY=NEW\n");
     expect(upsertDotenv("A=1\r\n", "NEW", false)).toBe("A=1\r\nTRAKYO_API_KEY=NEW\r\n");
+  });
+  it("drops an inline comment from an unquoted value", () => {
+    expect(keyFromDotenv("TRAKYO_API_KEY=tky_test_abc # note\n")).toBe("tky_test_abc");
+    expect(keyFromDotenv('TRAKYO_API_KEY="tky_test_a#b"\n')).toBe("tky_test_a#b");
   });
   it("a directory pattern does not cover the file", () => {
     expect(gitignoreCovers(".env/\n", ".env")).toBe(false);

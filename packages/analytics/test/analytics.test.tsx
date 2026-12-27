@@ -99,6 +99,18 @@ describe("waiting", () => {
   });
 });
 
+describe("react errors", () => {
+  it("a bad host logs and skips instead of breaking the page", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const el = document.createElement("div");
+    document.body.appendChild(el);
+    await act(async () => { createRoot(el).render(<Analytics host={'x"><img'} />); });
+    expect(scripts()).toHaveLength(0);
+    expect(spy).toHaveBeenCalled();
+    spy.mockRestore();
+  });
+});
+
 describe("react", () => {
   it("<Analytics/> injects on mount and useTrakyoId reads the id", async () => {
     w.trakyo_id = "v_9";
