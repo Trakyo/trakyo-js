@@ -41,7 +41,8 @@ export function keyFromDotenv(text: string): string | undefined {
     const m = line.match(/^[ \t]*(?:export[ \t]+)?TRAKYO_API_KEY[ \t]*=[ \t]*(.*?)[ \t]*$/);
     if (m) {
       const raw = m[1]!;
-      const quoted = raw.match(/^(['"])(.*)\1$/);
+      // Quoted: the value ends at the closing quote; anything after (a comment) is not part of it.
+      const quoted = raw.match(/^(['"])(.*?)\1/);
       // Unquoted: an inline "# comment" is not part of the value (as dotenv reads it).
       const v = (quoted ? quoted[2]! : raw.replace(/\s+#.*$/, "")).trim();
       if (v) return v;

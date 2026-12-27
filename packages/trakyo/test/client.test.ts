@@ -265,6 +265,24 @@ describe("retries", () => {
     expect(calls).toHaveLength(2);
   });
 
+  it("retries a dropped POST /v1/automations with the same key", async () => {
+    const { fetch, calls } = fakeFetch([new TypeError("ECONNRESET"), json(201, { id: "a1" })]);
+    vi.useFakeTimers();
+    const p = new Trakyo(opts(fetch)).post("/v1/automations", { body: {} as never });
+    await vi.runAllTimersAsync();
+    vi.useRealTimers();
+    expect(await p).toEqual({ id: "a1" });
+    expect(calls[0]!.init.headers["idempotency-key"]).toBeDefined();
+    expect(calls[1]!.init.headers["idempotency-key"]).toBe(calls[0]!.init.headers["idempotency-key"]);
+  });
+
+  it("a 2xx that is not JSON is a TrakyoError carrying the key", async () => {
+    const { fetch } = fakeFetch([new Response("<html>ok</html>", { status: 200 })]);
+    const err = await new Trakyo(opts(fetch)).conversions.create({} as never, { idempotencyKey: "k-5" }).catch((e) => e);
+    expect(err).toBeInstanceOf(TrakyoError);
+    expect(err.idempotencyKey).toBe("k-5");
+  });
+
   it("does not replay a link POST after a dropped connection", async () => {
     const { fetch, calls } = fakeFetch([new TypeError("ECONNRESET")]);
     const err = await new Trakyo(opts(fetch)).links.create({ url: "u", content_item_id: "c" }).catch((e) => e);

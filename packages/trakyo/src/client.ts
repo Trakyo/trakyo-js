@@ -35,12 +35,13 @@ export interface TrakyoOptions {
 }
 
 /**
- * POSTs whose endpoint stores `Idempotency-Key` and replays the first answer. Only these are
+ * POSTs whose endpoint stores `Idempotency-Key` and replays the first answer (the API routes that
+ * mount idempotencyMiddleware; test/idempotent-routes.test.ts checks each one is in the spec). Only these are
  * retried after the request may have reached the server (a 5xx or a dropped connection), so a
  * retry can never make a second lead, note or conversion.
  * @see https://trakyo.io/docs/idempotency
  */
-const IDEMPOTENT_POSTS: RegExp[] = [
+export const IDEMPOTENT_POSTS: RegExp[] = [
   /^\/v1\/conversions(\/batch)?$/,
   /^\/v1\/conversions\/[^/]+\/reversals$/,
   /^\/v1\/leads$/,
@@ -51,7 +52,8 @@ const IDEMPOTENT_POSTS: RegExp[] = [
   /^\/v1\/sources$/,
   /^\/v1\/youtube\/automations$/,
   /^\/v1\/links\/change-destination$/,
-  /^\/v1\/traky-actions\/reports$/,
+  /^\/v1\/actions\/reports$/,
+  /^\/v1\/automations$/,
 ];
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "PUT", "DELETE", "OPTIONS"]);
@@ -224,7 +226,15 @@ export class TrakyoClient {
       }
       clearTimeout(timer);
 
-      if (res.ok) return (text ? JSON.parse(text) : undefined) as T;
+      if (res.ok) {
+        if (!text) return undefined as T;
+        try {
+          return JSON.parse(text) as T;
+        } catch (e) {
+          // A 2xx that is not JSON (a proxy page): the write may be stored, so hand back the key.
+          throw withKey(new TrakyoError(`${verb} ${path} answered ${res.status} with a body that is not JSON`, { cause: e }));
+        }
+      }
 
       // A DELETE retried after a lost answer finds the thing already gone: the first one worked.
       if (res.status === 404 && verb === "DELETE" && mayHaveRun) return undefined as T;

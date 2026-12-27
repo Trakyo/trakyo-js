@@ -58,6 +58,14 @@ describe("init", () => {
     expect((await stat(join(dir, ".env"))).mode & 0o777).toBe(0o600);
   });
 
+  it("--file takes a relative or an absolute path", async () => {
+    expect(await run(["init", "--file", "config/keys.env"], io([json(201, SANDBOX)]))).toBe(1); // folder missing: key shown
+    expect(err.join()).toContain("tky_test_secret123");
+    const abs = join(dir, "abs.env");
+    expect(await run(["init", "--file", abs], io([json(201, SANDBOX)]))).toBe(0);
+    expect(await readFile(abs, "utf8")).toBe("TRAKYO_API_KEY=tky_test_secret123\n");
+  });
+
   it("prefers .env.local and keeps what is in it", async () => {
     await writeFile(join(dir, ".env.local"), "OTHER=1");
     await writeFile(join(dir, ".gitignore"), ".env*.local\n");
@@ -187,6 +195,8 @@ describe("dotenv helpers", () => {
   it("drops an inline comment from an unquoted value", () => {
     expect(keyFromDotenv("TRAKYO_API_KEY=tky_test_abc # note\n")).toBe("tky_test_abc");
     expect(keyFromDotenv('TRAKYO_API_KEY="tky_test_a#b"\n')).toBe("tky_test_a#b");
+    expect(keyFromDotenv('TRAKYO_API_KEY="tky_live_x" # note\n')).toBe("tky_live_x");
+    expect(keyFromDotenv("TRAKYO_API_KEY='tky_live_y'   # note\n")).toBe("tky_live_y");
   });
   it("a directory pattern does not cover the file", () => {
     expect(gitignoreCovers(".env/\n", ".env")).toBe(false);

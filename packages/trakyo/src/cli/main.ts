@@ -1,6 +1,6 @@
 import { existsSync, realpathSync } from "node:fs";
 import { chmod, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { DEFAULT_BASE_URL, VERSION } from "../client.js";
@@ -22,7 +22,7 @@ Usage
 Options
   --json        Machine-readable output (for scripts and AI agents)
   --key K       Use this key for one command
-  --env-file F  Where init writes the key (default .env.local if it exists, else .env)
+  --file F      Where init writes the key (default .env.local if it exists, else .env)
   --force       Let init replace a TRAKYO_API_KEY that is already in the file
   --base-url U  Another API host (default ${DEFAULT_BASE_URL})
 
@@ -40,7 +40,7 @@ interface Io {
 }
 
 type Flags = {
-  json?: boolean; key?: string; "env-file"?: string; force?: boolean; "base-url"?: string; data?: string; help?: boolean; version?: boolean;
+  json?: boolean; key?: string; file?: string; force?: boolean; "base-url"?: string; data?: string; help?: boolean; version?: boolean;
 };
 
 export async function run(argv: string[], io: Io): Promise<number> {
@@ -50,7 +50,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
       args: argv,
       allowPositionals: true,
       options: {
-        json: { type: "boolean" }, key: { type: "string" }, "env-file": { type: "string" }, force: { type: "boolean" },
+        json: { type: "boolean" }, key: { type: "string" }, file: { type: "string" }, force: { type: "boolean" },
         "base-url": { type: "string" }, data: { type: "string", short: "d" }, help: { type: "boolean", short: "h" },
         version: { type: "boolean", short: "v" },
       },
@@ -135,8 +135,9 @@ function describeKey(self: KeySelf): string {
 }
 
 async function init(flags: Flags, io: Io, baseURL: string, emit: Emit): Promise<number> {
-  const file = flags["env-file"] ?? (existsSync(join(io.cwd, ".env.local")) ? ".env.local" : ".env");
-  const path = join(io.cwd, file);
+  // Not --env-file: Node itself takes that flag from the command line before the CLI runs.
+  const file = flags.file ?? (existsSync(join(io.cwd, ".env.local")) ? ".env.local" : ".env");
+  const path = resolve(io.cwd, file);
   const before = existsSync(path) ? await readFile(path, "utf8") : "";
   if (keyFromDotenv(before) && !flags.force) {
     io.err(`${file} already has TRAKYO_API_KEY. Run \`npx trakyo whoami\` to check it, or add --force to replace it with a new test workspace.`);
