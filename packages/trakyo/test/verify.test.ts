@@ -248,11 +248,12 @@ describe("verify: Playwright", () => {
 });
 
 /** A stand-in for Playwright's chromium: one page whose window.trakyo_id is `visitor` (or none). */
-function fakePlaywright({ visitor, seen }: { visitor: string | undefined; seen: string[] }): PlaywrightLike {
+function fakePlaywright({ visitor, seen, agents = [] }: { visitor: string | undefined; seen: string[]; agents?: (string | undefined)[] }): PlaywrightLike {
   return {
     chromium: {
       launch: async () => ({
-        newPage: async () => ({
+        newPage: async (options?: { userAgent?: string }) => ({
+          ...(agents.push(options?.userAgent), {}),
           goto: async (url: string) => { seen.push(url); },
           waitForFunction: async () => {
             if (!visitor) throw new Error("timeout");
@@ -264,3 +265,12 @@ function fakePlaywright({ visitor, seen }: { visitor: string | undefined; seen: 
     },
   };
 }
+
+describe("the headless browser", () => {
+  it("opens the link as an ordinary Chrome, so the link service records the click (not a bot's)", async () => {
+    const agents: (string | undefined)[] = [];
+    await visitorFromBrowser(fakePlaywright({ visitor: "v1", seen: [], agents }), LINK.short_link);
+    expect(agents[0]).toMatch(/Chrome\//);
+    expect(agents[0]).not.toMatch(/Headless/i);
+  });
+});

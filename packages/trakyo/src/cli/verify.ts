@@ -78,11 +78,15 @@ export async function findOrCreateTestLink(t: Trakyo, url: string): Promise<Test
   return { short_link: created.short_link, reused: false };
 }
 
+/** An ordinary desktop Chrome, so the test click is recorded like a person's. */
+export const BROWSER_UA =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
 /** The part of Playwright this command uses. Playwright is optional: it is never a dependency. */
 export interface PlaywrightLike {
   chromium: {
     launch(options: { headless: boolean }): Promise<{
-      newPage(): Promise<{
+      newPage(options?: { userAgent?: string }): Promise<{
         goto(url: string, options?: { waitUntil?: string }): Promise<unknown>;
         waitForFunction(fn: () => unknown, arg: undefined, options: { timeout: number }): Promise<{ jsonValue(): Promise<unknown> }>;
       }>;
@@ -109,7 +113,9 @@ export async function visitorFromBrowser(pw: PlaywrightLike, link: string, timeo
   let browser: Awaited<ReturnType<PlaywrightLike["chromium"]["launch"]>> | undefined;
   try {
     browser = await pw.chromium.launch({ headless: true });
-    const page = await browser.newPage();
+    // Headless Chromium says "HeadlessChrome" in its user agent, and Trakyo's link service treats that as a
+    // bot: a plain redirect with no click recorded. So the page says it is an ordinary Chrome.
+    const page = await browser.newPage({ userAgent: BROWSER_UA });
     await page.goto(link, { waitUntil: "load" });
     const handle = await page.waitForFunction(() => (window as unknown as { trakyo_id?: unknown }).trakyo_id || undefined, undefined, { timeout: timeoutMs });
     const id = await handle.jsonValue();
