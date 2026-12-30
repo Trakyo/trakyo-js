@@ -60,7 +60,8 @@ export interface TestLink {
 export async function findOrCreateTestLink(t: Trakyo, url: string): Promise<TestLink> {
   const slug = testSlug(url);
   for await (const link of t.paginate("/v1/links", { query: { limit: 100 } })) {
-    if (link.key === slug && link.url === url) return { short_link: link.short_link, reused: true };
+    // By key only: the slug is the url's hash, and the API may tidy the url it stores (a trailing slash).
+    if (link.key === slug) return { short_link: link.short_link, reused: true };
   }
   // A link needs a content item; this one is ours, created once per run that makes a new link.
   const content = (await t.post("/v1/content", { body: { source: VERIFY_TAG, name: VERIFY_TAG } })) as { id: string };
