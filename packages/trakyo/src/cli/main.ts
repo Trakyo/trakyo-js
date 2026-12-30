@@ -6,8 +6,10 @@ import { parseArgs } from "node:util";
 import { DEFAULT_BASE_URL, VERSION } from "../client.js";
 import { TrakyoAPIError, TrakyoError } from "../errors.js";
 import { Trakyo } from "../trakyo.js";
+import type { ResponseBody } from "../types.js";
 import { configPath, deleteConfig, gitignoreCovers, keyFromDotenv, readConfig, upsertDotenv, writeConfig } from "./config.js";
 import { promptHidden } from "./prompt.js";
+import { loadPlaywrightFrom, verifyCommand, type PlaywrightLike } from "./verify.js";
 
 const HELP = `trakyo ${VERSION}: attribution for your app, from the terminal
 
@@ -16,6 +18,7 @@ Usage
   npx trakyo login             Save an API key you already have (asks; or --key - to pipe it)
   npx trakyo whoami            Show the key in use and its account
   npx trakyo claim             Print a fresh link to keep your test workspace
+  npx trakyo verify [--url U] [--visitor ID]   Check the setup, step by step, until a sale is credited to a link
   npx trakyo api <METHOD> <path> [--data JSON]   Call any endpoint
   npx trakyo logout            Forget the saved key
 
@@ -25,6 +28,18 @@ Options
   --file F      Where init writes the key (default .env.local if it exists, else .env)
   --force       Let init replace a TRAKYO_API_KEY that is already in the file
   --base-url U  Another API host (default ${DEFAULT_BASE_URL})
+  --url U       verify: the page to check (localhost is fine)
+  --visitor ID  verify: the visitor id (window.trakyo_id) to follow
+
+verify exit codes
+  0   attributed: a sale is credited to the link that earned it
+  10  no_visit             the server has never seen this visitor
+  11  visit_not_from_link  visited, but not through a Trakyo link
+  12  visit_from_link      visited through a link; no sale yet
+  13  converted_unattributed  a sale arrived but is not credited to a link
+  14  unknown status (a newer API; see --json)
+  20  waiting for a visit: follow the printed steps, then run again with --visitor
+  1   API or network error     2  usage error
 
 Docs: https://trakyo.io/docs   API keys: https://app.trakyo.io/api-mcp`;
 
@@ -37,10 +52,12 @@ interface Io {
   configFile?: string;
   prompt?: (q: string) => Promise<string>;
   readStdin?: () => Promise<string>;
+  loadPlaywright?: (cwd: string) => Promise<PlaywrightLike | undefined>;
 }
 
 type Flags = {
   json?: boolean; key?: string; file?: string; force?: boolean; "base-url"?: string; data?: string; help?: boolean; version?: boolean;
+  url?: string; visitor?: string;
 };
 
 export async function run(argv: string[], io: Io): Promise<number> {
@@ -52,7 +69,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
       options: {
         json: { type: "boolean" }, key: { type: "string" }, file: { type: "string" }, force: { type: "boolean" },
         "base-url": { type: "string" }, data: { type: "string", short: "d" }, help: { type: "boolean", short: "h" },
-        version: { type: "boolean", short: "v" },
+        version: { type: "boolean", short: "v" }, url: { type: "string" }, visitor: { type: "string" },
       },
     });
   } catch (e) {
@@ -76,6 +93,12 @@ export async function run(argv: string[], io: Io): Promise<number> {
         const removed = await deleteConfig(configFile);
         emit(removed ? `Forgot the key saved in ${configFile}.` : "No saved key.", { removed });
         return 0;
+      }
+      case "verify": {
+        const t = await client(flags, io, baseURL, configFile);
+        return await verifyCommand({ url: flags.url, visitor: flags.visitor, json: flags.json }, {
+          t, out: io.out, err: io.err, cwd: io.cwd, loadPlaywright: io.loadPlaywright ?? loadPlaywrightFrom,
+        });
       }
       case "whoami": {
         const t = await client(flags, io, baseURL, configFile);
@@ -125,6 +148,8 @@ export async function run(argv: string[], io: Io): Promise<number> {
 }
 
 type Emit = (human: string, data: unknown) => void;
+/** The sandbox response, plus the tracking host the newer API returns. */
+type SandboxWorkspace = ResponseBody<"/v1/sandbox", "post"> & { tracking_host?: string };
 interface KeySelf { id?: string; scopes?: string[] | null; account?: { id?: string; name?: string | null; email?: string | null; plan?: string | null } | null; [k: string]: unknown }
 
 function describeKey(self: KeySelf): string {
@@ -144,7 +169,7 @@ async function init(flags: Flags, io: Io, baseURL: string, emit: Emit): Promise<
     return 1;
   }
 
-  const ws = await Trakyo.createSandbox({ baseURL, fetch: io.fetch, userAgent: `trakyo-cli/${VERSION}` });
+  const ws = (await Trakyo.createSandbox({ baseURL, fetch: io.fetch, userAgent: `trakyo-cli/${VERSION}` })) as SandboxWorkspace;
   const after = upsertDotenv(before, ws.api_key, true)!;
   try {
     if (existsSync(path)) await chmod(path, 0o600); // tighten an old file before the key goes in
@@ -168,6 +193,7 @@ async function init(flags: Flags, io: Io, baseURL: string, emit: Emit): Promise<
     "",
     "  Track visits: put this in every page's <head>",
     indent(ws.tracking_script, 4),
+    ...(ws.tracking_host ? [`  Tracking host: ${ws.tracking_host}`] : []),
     "",
     "  Or from code:",
     "    npm install trakyo",
@@ -176,6 +202,9 @@ async function init(flags: Flags, io: Io, baseURL: string, emit: Emit): Promise<
     "",
     `  MCP server for your AI client: ${ws.links.mcp}`,
     `  Docs: ${ws.links.docs}`,
+    "",
+    "  Next, check the setup on your page (runs on localhost too):",
+    "    npx trakyo verify --url http://localhost:3000",
   ].join("\n") + warn;
   // --json carries the key: an agent runs init to get one. The human text never repeats it.
   emit(human, { ...ws, env_file: file, gitignored: ignored });
@@ -252,6 +281,7 @@ if (!process.env.VITEST && isMain()) {
     env: process.env,
     prompt: process.stdin.isTTY ? promptHidden : undefined,
     readStdin: process.stdin.isTTY ? undefined : readAll,
+    loadPlaywright: loadPlaywrightFrom,
   }).then((code) => {
     process.exitCode = code; // let stdout drain; process.exit can cut a piped answer short
   });

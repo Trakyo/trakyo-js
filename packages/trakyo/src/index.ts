@@ -3,3 +3,4 @@ export { TrakyoClient, VERSION, DEFAULT_BASE_URL, type TrakyoOptions } from "./c
 export * from "./errors.js";
 export type { paths, PathsFor, RequestOptions, ResponseBody, HttpMethod, CommonOptions } from "./types.js";
 export type { components, operations } from "./generated/openapi.js";
+export type { SetupJourney, JourneyStatus } from "./setup.js";

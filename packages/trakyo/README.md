@@ -22,6 +22,14 @@ await trakyo.conversions.create({
 `getTrakyoId()` from [`@trakyo/analytics`](https://www.npmjs.com/package/@trakyo/analytics)). Save it
 with the user or order, and send it with each conversion: it ties the sale to the click.
 
+## Setup checks
+
+```ts
+const page = await trakyo.setup.verify("https://acme.com/signup"); // is the tag installed correctly?
+const journey = await trakyo.setup.journey(visitorId);             // where this visitor stands
+if (journey.status === "attributed") { /* a sale is credited to the link that earned it */ }
+```
+
 ## Every endpoint, typed
 
 The named helpers cover the common calls (`links`, `leads`, `conversions`, `identify`, `sites`,
@@ -75,9 +83,40 @@ npx trakyo init              Make a free test workspace and save its key to .env
 npx trakyo login             Save an API key you already have (~/.config/trakyo, mode 600); asks for it, or pipe it: --key -
 npx trakyo whoami            Show the key in use and its account
 npx trakyo claim             Print a fresh link to keep your test workspace
+npx trakyo verify            Check the setup, step by step, until a sale is credited to a link
 npx trakyo api GET /v1/links Call any endpoint (--data '{…}' for a body)
 npx trakyo logout            Forget the saved key
 ```
+
+### Checking the setup
+
+```bash
+npx trakyo verify --url http://localhost:3000
+```
+
+`verify` runs three steps. It checks the page for the tracking tag (skipped for localhost, which the server cannot
+fetch), makes a test link to the page and tells you what to do in the browser. Then, with the visitor id from the
+page (`window.trakyo_id`), it reports where that visitor stands:
+
+```bash
+npx trakyo verify --url http://localhost:3000 --visitor <trakyo_id>
+```
+
+Install Playwright in the project (`npm i -D playwright`) and `verify` opens the test link itself and reads the
+visitor id. It is optional; without it, the printed steps do the same.
+
+| Exit | Meaning |
+| --- | --- |
+| `0` | `attributed`: a sale is credited to the link that earned it |
+| `10` | `no_visit`: the server has never seen this visitor |
+| `11` | `visit_not_from_link`: visited, but not through a Trakyo link |
+| `12` | `visit_from_link`: visited through a link, no sale yet |
+| `13` | `converted_unattributed`: a sale arrived but is not credited to a link |
+| `14` | an unknown status from a newer API (see `--json`) |
+| `20` | waiting for a visit: follow the printed steps, then run again with `--visitor` |
+| `1` / `2` | API or network error / usage error |
+
+`--json` prints the raw journey response, for scripts and agents.
 
 Add `--json` to any command for output a script or an AI agent can read. The key is looked up in
 `--key`, then `TRAKYO_API_KEY`, then `.env.local` / `.env` in the folder, then the saved login.

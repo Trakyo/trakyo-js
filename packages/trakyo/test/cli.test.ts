@@ -212,3 +212,14 @@ describe("dotenv helpers", () => {
     expect(gitignoreCovers(".env*\n!.env\n", ".env")).toBe(false);
   });
 });
+
+describe("init next steps", () => {
+  it("shows the tracking host and the verify command to run next", async () => {
+    const withHost = { ...SANDBOX, tracking_host: "ws-abc.trky.io", tracking_script: '<script src="https://ws-abc.trky.io/api/js/latest.js"></script>' };
+    expect(await run(["init"], io([json(201, withHost)]))).toBe(0);
+    const text = out.join("\n");
+    expect(text).toContain("Tracking host: ws-abc.trky.io");
+    expect(text).toContain("npx trakyo verify --url http://localhost:3000");
+    expect(text).not.toContain("tky_test_secret123");
+  });
+});
