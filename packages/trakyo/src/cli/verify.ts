@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 import type { JourneyStatus, SetupJourney } from "../setup.js";
 import type { Trakyo } from "../trakyo.js";
 
-/** The content item and slug prefix that mark the links `verify` makes, so they are found again. */
+/** The content item that marks the links `verify` makes. */
 export const VERIFY_TAG = "trakyo-verify";
 
 /**
@@ -43,9 +43,20 @@ export function isLocalUrl(url: string): boolean {
   return host === "localhost" || host.endsWith(".localhost") || host === "127.0.0.1" || host === "[::1]" || host === "::1";
 }
 
-/** A stable slug per destination, so asking again for the same page finds the same link. */
-export function testSlug(url: string): string {
-  return `${VERIFY_TAG}-${createHash("sha256").update(url).digest("hex").slice(0, 8)}`;
+/**
+ * The same destination, as the API may tidy it (host case, a trailing slash on an empty path). Test links
+ * keep a generated key: an unclaimed workspace may not name one (the database refuses a custom slug).
+ */
+export function sameDestination(a: string, b: string): boolean {
+  const norm = (u: string) => {
+    try {
+      const x = new URL(u);
+      return `${x.protocol}//${x.host.toLowerCase()}${x.pathname === "/" ? "" : x.pathname.replace(/\/$/, "")}${x.search}`;
+    } catch {
+      return u;
+    }
+  };
+  return norm(a) === norm(b);
 }
 
 export interface TestLink {
@@ -55,17 +66,15 @@ export interface TestLink {
 
 /**
  * The test link to `url`: the one from an earlier run when there is one, else a new one. Links made
- * here are tagged by slug (`trakyo-verify-<hash>`), so nothing else in the workspace is touched.
+ * here sit on their own content item (`trakyo-verify`); an earlier one to the same page is reused.
  */
 export async function findOrCreateTestLink(t: Trakyo, url: string): Promise<TestLink> {
-  const slug = testSlug(url);
   for await (const link of t.paginate("/v1/links", { query: { limit: 100 } })) {
-    // By key only: the slug is the url's hash, and the API may tidy the url it stores (a trailing slash).
-    if (link.key === slug) return { short_link: link.short_link, reused: true };
+    if (typeof link.url === "string" && sameDestination(link.url, url)) return { short_link: link.short_link, reused: true };
   }
   // A link needs a content item; this one is ours, created once per run that makes a new link.
   const content = (await t.post("/v1/content", { body: { source: VERIFY_TAG, name: VERIFY_TAG } })) as { id: string };
-  const created = await t.links.create({ url, content_item_id: content.id, slug });
+  const created = await t.links.create({ url, content_item_id: content.id });
   return { short_link: created.short_link, reused: false };
 }
 

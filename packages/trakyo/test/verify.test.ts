@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { run } from "../src/cli/main.js";
-import { isLocalUrl, loadPlaywrightFrom, testSlug, visitorFromBrowser, type PlaywrightLike } from "../src/cli/verify.js";
+import { isLocalUrl, loadPlaywrightFrom, sameDestination, visitorFromBrowser, type PlaywrightLike } from "../src/cli/verify.js";
 
 type Req = { method: string; path: string; query: URLSearchParams; body: any };
 type Route = (req: Req) => Response | Promise<Response>;
@@ -70,15 +70,16 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-describe("isLocalUrl and testSlug", () => {
+describe("isLocalUrl and sameDestination", () => {
   it("recognises the hosts the server cannot fetch", () => {
     for (const u of ["http://localhost:3000", "http://127.0.0.1/x", "http://[::1]:8080", "http://app.localhost:3000"]) expect(isLocalUrl(u)).toBe(true);
     for (const u of ["https://acme.test", "https://localhost.acme.test", "not a url"]) expect(isLocalUrl(u)).toBe(false);
   });
-  it("gives one stable slug per destination", () => {
-    expect(testSlug(PAGE)).toBe(testSlug(PAGE));
-    expect(testSlug(PAGE)).not.toBe(testSlug(LOCAL));
-    expect(testSlug(PAGE)).toMatch(/^trakyo-verify-[0-9a-f]{8}$/);
+  it("matches a destination the API tidied, and nothing else", () => {
+    expect(sameDestination("http://localhost:3000", "http://LOCALHOST:3000/")).toBe(true);
+    expect(sameDestination("http://localhost:3000/pricing/", "http://localhost:3000/pricing")).toBe(true);
+    expect(sameDestination("http://localhost:3000/a", "http://localhost:3000/b")).toBe(false);
+    expect(sameDestination(PAGE, LOCAL)).toBe(false);
   });
 });
 
@@ -136,7 +137,7 @@ describe("verify: step 2, the test link", () => {
     const content = reqs.find((r) => r.path === "/v1/content")!;
     expect(content.body).toEqual({ source: "trakyo-verify", name: "trakyo-verify" });
     const link = reqs.find((r) => r.method === "POST" && r.path === "/v1/links")!;
-    expect(link.body).toEqual({ url: PAGE, content_item_id: "ci_1", slug: testSlug(PAGE) });
+    expect(link.body).toEqual({ url: PAGE, content_item_id: "ci_1" });
     const text = out.join("\n");
     expect(text).toContain("Test link: https://trakyo.link/x1");
     expect(text).toContain("window.trakyo_id");
@@ -145,7 +146,7 @@ describe("verify: step 2, the test link", () => {
   });
 
   it("reuses the link from an earlier run instead of making another", async () => {
-    const existing = { ...LINK, key: testSlug(PAGE) };
+    const existing = { ...LINK, url: PAGE };
     const routes = freshRoutes("no_visit", {
       "GET /v1/links": () => json(200, { object: "list", data: [existing], has_more: false }),
     });
@@ -159,7 +160,7 @@ describe("verify: step 2, the test link", () => {
     const routes = freshRoutes("no_visit", {
       "GET /v1/links": (req) =>
         req.query.get("starting_after")
-          ? json(200, { object: "list", data: [{ ...LINK, key: testSlug(PAGE) }], has_more: false })
+          ? json(200, { object: "list", data: [{ ...LINK, url: PAGE }], has_more: false })
           : json(200, { object: "list", data: [other], has_more: true }),
     });
     // The page cursor for these pages is the last row's {domain_id}:{key}.
