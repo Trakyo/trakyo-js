@@ -5,7 +5,6 @@
 - `verify` prints the visitor id it read, so an agent can make its test signup with it.
 - When Playwright is installed but its Chromium cannot start, `verify` says so and how to fix it (`npx playwright
   install chromium`), instead of blaming the page's tag.
-- The journey and split-credit routes are typed from the published spec (0.2.0 typed the journey by hand).
 
 ## 0.2.0
 
