@@ -223,3 +223,14 @@ describe("init next steps", () => {
     expect(text).not.toContain("tky_test_secret123");
   });
 });
+
+// npm 11 drops a bin written "./dist/cli.js" at publish ("script name ... was invalid and removed"), so the
+// published package would have no `npx trakyo`. Keep it in the form npm keeps.
+import { readFileSync } from "node:fs";
+import { fileURLToPath as toPath } from "node:url";
+describe("package.json bin", () => {
+  it("names the CLI as dist/cli.js, the form npm 11 keeps", () => {
+    const pkg = JSON.parse(readFileSync(toPath(new URL("../package.json", import.meta.url)), "utf8"));
+    expect(pkg.bin).toEqual({ trakyo: "dist/cli.js" });
+  });
+});
