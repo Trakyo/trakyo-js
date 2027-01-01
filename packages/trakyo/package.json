@@ -19,7 +19,7 @@
     },
     "./package.json": "./package.json"
   },
-  "bin": { "trakyo": "./dist/cli.js" },
+  "bin": { "trakyo": "dist/cli.js" },
   "files": ["dist", "README.md", "LICENSE"],
   "scripts": {
     "generate": "openapi-typescript ../../spec/openapi.json -o src/generated/openapi.ts",
