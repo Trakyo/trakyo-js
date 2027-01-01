@@ -274,3 +274,18 @@ describe("the headless browser", () => {
     expect(agents[0]).not.toMatch(/Headless/i);
   });
 });
+
+describe("when the browser cannot help", () => {
+  it("says Chromium could not start, not that the page has no tag", async () => {
+    const problems: string[] = [];
+    const pw: PlaywrightLike = { chromium: { launch: async () => { throw new Error("Executable doesn't exist"); } } };
+    expect(await visitorFromBrowser(pw, "https://x", 100, (p) => problems.push(p))).toBeUndefined();
+    expect(problems).toEqual(["launch"]);
+  });
+
+  it("says no id appeared when the page opened but set none", async () => {
+    const problems: string[] = [];
+    expect(await visitorFromBrowser(fakePlaywright({ visitor: undefined, seen: [] }), "https://x", 100, (p) => problems.push(p))).toBeUndefined();
+    expect(problems).toEqual(["no_id"]);
+  });
+});

@@ -109,18 +109,32 @@ export async function loadPlaywrightFrom(cwd: string): Promise<PlaywrightLike | 
 }
 
 /** Opens the test link in headless Chromium and reads `window.trakyo_id`. Undefined when none appears. */
-export async function visitorFromBrowser(pw: PlaywrightLike, link: string, timeoutMs = 20_000): Promise<string | undefined> {
+export async function visitorFromBrowser(
+  pw: PlaywrightLike,
+  link: string,
+  timeoutMs = 20_000,
+  onProblem?: (problem: "launch" | "no_id") => void,
+): Promise<string | undefined> {
   let browser: Awaited<ReturnType<PlaywrightLike["chromium"]["launch"]>> | undefined;
   try {
     browser = await pw.chromium.launch({ headless: true });
+  } catch {
+    // Playwright is there but its browser is not (or cannot start): not a problem with the page.
+    onProblem?.("launch");
+    return undefined;
+  }
+  try {
     // Headless Chromium says "HeadlessChrome" in its user agent, and Trakyo's link service treats that as a
     // bot: a plain redirect with no click recorded. So the page says it is an ordinary Chrome.
     const page = await browser.newPage({ userAgent: BROWSER_UA });
     await page.goto(link, { waitUntil: "load" });
     const handle = await page.waitForFunction(() => (window as unknown as { trakyo_id?: unknown }).trakyo_id || undefined, undefined, { timeout: timeoutMs });
     const id = await handle.jsonValue();
-    return typeof id === "string" && id ? id : undefined;
+    if (typeof id === "string" && id) return id;
+    onProblem?.("no_id");
+    return undefined;
   } catch {
+    onProblem?.("no_id");
     return undefined;
   } finally {
     await browser?.close().catch(() => {});
@@ -178,8 +192,15 @@ export async function verifyCommand(opts: VerifyOptions, deps: VerifyDeps): Prom
     }
     if (pw) {
       if (!opts.json) out("Opening it in headless Chromium to read the visitor id...");
-      visitor = await visitorFromBrowser(pw, testLink.short_link);
-      if (!visitor && !opts.json) out("No visitor id appeared on the page. Is the tracking script in its <head>?");
+      visitor = await visitorFromBrowser(pw, testLink.short_link, undefined, (problem) => {
+        if (opts.json) return;
+        out(
+          problem === "launch"
+            ? "Playwright is installed, but its Chromium could not start. Run: npx playwright install chromium"
+            : "No visitor id appeared on the page. Is the app running, and the tracking script first in its <head>?",
+        );
+      });
+      if (visitor && !opts.json) out(`Visitor id: ${visitor}`);
     }
     if (!visitor) {
       if (opts.json) {
