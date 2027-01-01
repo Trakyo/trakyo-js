@@ -1,5 +1,6 @@
 import { TrakyoClient, type TrakyoOptions } from "./client.js";
 import { TrakyoError } from "./errors.js";
+import type { SetupJourney } from "./setup.js";
 import type { CommonOptions, OptionsArg, PathsFor, RequestOptions, ResponseBody } from "./types.js";
 
 type Body<P extends PathsFor<"post">> = RequestOptions<P, "post"> extends { body: infer B } ? B : RequestOptions<P, "post"> extends { body?: infer B } ? NonNullable<B> : never;
@@ -79,6 +80,17 @@ export class Trakyo extends TrakyoClient {
       this.post("/v1/form-capture/sites", { body: { domain }, ...opts } as never) as Promise<ResponseBody<"/v1/form-capture/sites", "post">>,
     remove: (domain: string, opts?: CommonOptions) =>
       this.delete("/v1/form-capture/sites/{domain}", { path: { domain }, ...opts } as never) as Promise<ResponseBody<"/v1/form-capture/sites/{domain}", "delete">>,
+  };
+
+  /**
+   * Setup checks. `verify` fetches a public page and reports whether the tag is installed correctly.
+   * `journey` says where one visitor (their `trakyo_id`) stands: visited, converted, credited to a link.
+   */
+  readonly setup = {
+    verify: (url: string, opts?: CommonOptions) =>
+      this.post("/v1/setup/verify", { body: { url }, ...opts } as never) as Promise<ResponseBody<"/v1/setup/verify", "post">>,
+    journey: (trakyoId: string, opts?: CommonOptions) =>
+      this.request<SetupJourney>("get", "/v1/setup/journey", { query: { trakyo_id: trakyoId }, ...opts }),
   };
 
   readonly keys = {

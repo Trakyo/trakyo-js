@@ -23,7 +23,11 @@ export interface paths {
          *
          *     **No login, no card.** Call it once per project. **Workspaces made from Cloudflare Workers share one limit; call from your own server or machine.** Each network can create 2 a minute and 5 a day, and 300 a day apply across all networks together.
          *
-         *     **Unclaimed workspaces cannot create short links or automations** (`claim_required`). The key holds no `links:write` or `automations:*` scope until then: reads, tracking events and the sample data work. A person opens `claim_url`, gives an email, and enters a code; the workspace becomes a free developer plan (25 new links and 1,000 events a month, no card), and links and automations open on the same key. The key's new scopes can take up to about 75 seconds to reach every edge, so a `403 insufficient_scope` on `links:write` or `automations:*` right after a claim means: wait a minute and try again.
+         *     **The workspace has its own tracking host** (`tracking_host`, `<id>.trky.io`): `tracking_script` loads from it, and visits count for this workspace whatever the page's address, `localhost` included.
+         *
+         *     **Unclaimed, it can make 3 test links, each to a page on this computer** (`localhost`, `127.0.0.1`, `[::1]` or `*.localhost`), with no preview text or image of their own. Every other link, and every automation, waits for a claim (`claim_required`); the key holds no `automations:*` scope until then. Prove the setup with a test link, a test conversion carrying the visitor's `trakyo_id`, and `GET /v1/setup/journey`.
+         *
+         *     A person opens `claim_url`, gives an email, and enters a code; the workspace becomes a free developer plan (25 new links and 1,000 events a month, no card), and links and automations open on the same key. The key's new scopes can take up to about 75 seconds to reach every edge, so a `403 insufficient_scope` on `automations:*` right after a claim means: wait a minute and try again.
          *
          *     **The key is shown once.** Store it at once. An unclaimed workspace is deleted after 7 days.
          */
@@ -49,7 +53,7 @@ export interface paths {
         put?: never;
         /**
          * Create a short link
-         * @description Creates a new short link. `content_item_id` is required and takes the prefixed `ci_…` id from `GET /v1/content` (a raw uuid or wrong prefix → 400) — the link is attributed to that content item (mirrors the app; omitting it or sending `null` → 400). `domain` (optional) is the raw domain UUID from `GET /v1/domains`; omit for the default `trakyo.link`. Returns the existing link (200) if the same url + content_item_id + domain already exists (dedup), else 201. A new link has no QR code (`qr_code: null`) — add one with `POST /v1/links/{domain_id}/{key}/qr`.
+         * @description Creates a new short link. `content_item_id` is required and takes the prefixed `ci_…` id from `GET /v1/content` (a raw uuid or wrong prefix → 400) — the link is attributed to that content item (mirrors the app; omitting it or sending `null` → 400). `domain` (optional) is the raw domain UUID from `GET /v1/domains`; omit for the default `trakyo.link`. Returns the existing link (200) if the same url + content_item_id + domain already exists (dedup), else 201; link basics sent with such a repeat (`expires_at`, `password`, `tags`, …) are applied to that existing link. A new link has no QR code (`qr_code: null`) — add one with `POST /v1/links/{domain_id}/{key}/qr`.
          */
         post: operations["postV1Links"];
         delete?: never;
@@ -228,6 +232,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/links/{domain_id}/{key}/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a link's click stats
+         * @description Clicks by people over a window (`period`, or `start`/`end` up to 365 days), with distinct visitors, QR scans, bot clicks counted apart, a series by day (by week past 92 days) and the top 10 countries, devices, sources, browsers and operating systems.
+         */
+        get: operations["getV1LinksByDomainIdByKeyStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/domains": {
         parameters: {
             query?: never;
@@ -302,6 +326,26 @@ export interface paths {
          *     `product` is the software funnel, from what your backend sends to `POST /v1/conversions`: people who signed up (any form, including `signup`), started a trial, activated, became a paying customer for the first time, and cancelled, each counted once in the range, with the rates between them and the median days from trial to first payment. `has_product_events` is false when no trial, activation or cancellation arrived in the range.
          */
         get: operations["getV1Funnel"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/attribution/split": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Split credit (multi-touch) by content or source
+         * @description Each conversion's credit is split equally across the content items the buyer touched (three touches, one third each), per `by=content` (content items) or `by=source` (channels). Counts are fractions where an event is shared. Revenue is a decimal string in `currency`. Highest revenue first. Returns 503 `service_unavailable` when the ClickHouse read path is unavailable; it never answers with first- or last-touch numbers.
+         */
+        get: operations["getV1AttributionSplit"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1328,6 +1372,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/setup/journey": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check one visitor's journey, end to end
+         * @description What Trakyo recorded for one visitor (`window.trakyo_id` on a page with the tag): visits and clicks, whether one came through a tracked link, ad or video, and every conversion with whether it was credited. `status: "attributed"` is the proof that tracking and conversions are wired correctly. Use it after a test: open a tracked link, do a test signup or purchase with that visitor's `trakyo_id`, then call this. Reads the primary database, so it reflects writes made a moment ago.
+         */
+        get: operations["getV1SetupJourney"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/accounts": {
         parameters: {
             query?: never;
@@ -1847,6 +1911,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/custom-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List named events
+         * @description Every named event of the account, each with its totals over `from` to `to` (default the last 30 days, at most 365): `events` counted, `refunds`, `value_usd`, and `cost_per_event` (the window's spend, Meta plus manual, ÷ events; null without spend). Pass `include=candidates` to also get the names that arrive and are not named yet. A named event is a name for an event that already arrives: a form submitted under its form name, a conversion sent with its name to POST /v1/conversions, a payment's product name, or an event kind no other list knows. Naming it counts it on the dashboard; it changes how the events are shown and counted from then on, never what was already counted. Its source and match are fixed when it is named. `meta_event` is not part of this API. Not for an agency's client: X-Trakyo-Account is refused here, so a request acting on a client gets 403.
+         */
+        get: operations["getV1CustomEvents"];
+        put?: never;
+        /**
+         * Name an event
+         * @description Names one candidate (`source_kind` and `match_name` as the candidates list gives them) with a `name`. `counts_as_money` says whether it counts toward money; `value_mode` `fixed` or `event` gives it a value (a value needs `counts_as_money`; a payment is never `fixed`, its amount is already revenue). `show_in_funnel` with a `funnel_position` 1 to 10 makes it a funnel step. At most 50 named events. A named event is a name for an event that already arrives: a form submitted under its form name, a conversion sent with its name to POST /v1/conversions, a payment's product name, or an event kind no other list knows. Naming it counts it on the dashboard; it changes how the events are shown and counted from then on, never what was already counted. Its source and match are fixed when it is named. `meta_event` is not part of this API. Not for an agency's client: X-Trakyo-Account is refused here, so a request acting on a client gets 403.
+         */
+        post: operations["postV1CustomEvents"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/custom-events/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the names that arrive and are not named yet
+         * @description The unnamed names of events seen in the last `days` (1 to 365, default 90), most events first, at most 200. Refunds and superseded pixel conversions are not counted. Name one with `POST /v1/custom-events`. Not for an agency's client: X-Trakyo-Account is refused here, so a request acting on a client gets 403.
+         */
+        get: operations["getV1CustomEventsCandidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/custom-events/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a named event
+         * @description Removes the name. The events it named stay as they were, and the totals of its name stop. Not for an agency's client: X-Trakyo-Account is refused here, so a request acting on a client gets 403.
+         */
+        delete: operations["deleteV1CustomEventsById"];
+        options?: never;
+        head?: never;
+        /**
+         * Change a named event
+         * @description Changes the fields it sends and only those: `name`, `counts_as_money`, `value_mode`, `fixed_value`, `show_in_funnel`, `funnel_position`. The source and the match cannot change. Answers the event as it now is. A named event is a name for an event that already arrives: a form submitted under its form name, a conversion sent with its name to POST /v1/conversions, a payment's product name, or an event kind no other list knows. Naming it counts it on the dashboard; it changes how the events are shown and counted from then on, never what was already counted. Its source and match are fixed when it is named. `meta_event` is not part of this API. Not for an agency's client: X-Trakyo-Account is refused here, so a request acting on a client gets 403.
+         */
+        patch: operations["patchV1CustomEventsById"];
+        trace?: never;
+    };
     "/v1/youtube/automations": {
         parameters: {
             query?: never;
@@ -1991,6 +2123,10 @@ export interface operations {
                         events_this_month: number;
                         /** @description Events included per calendar month (1,000 on the free developer plan). */
                         events_limit: number;
+                        /** @description Test links an unclaimed workspace may still make (3 in all, each to a page on this computer: localhost, 127.0.0.1, [::1] or *.localhost). Null once claimed. */
+                        test_links_left: number | null;
+                        /** @description While unclaimed: this workspace's own tracking host (`<id>.trky.io`), the one `tracking_script` loads from. Null once claimed: a kept workspace adds its own domain (the tag's conversions, identify and forms need it); the old tag's visits still count. */
+                        tracking_host: string | null;
                     };
                 };
             };
@@ -2110,7 +2246,9 @@ export interface operations {
                          * @constant
                          */
                         plan: "sandbox";
-                        /** @description The Trakyo snippet to put in a page's <head> to track visits. */
+                        /** @description This workspace's own tracking host (`<id>.trky.io`). Visits sent there count for this workspace whatever the page's address, localhost included. */
+                        tracking_host: string;
+                        /** @description The Trakyo snippet to put first in a page's <head> to track visits. It loads from `tracking_host`. */
                         tracking_script: string;
                         /** @description What to do next, in short steps. */
                         next_steps: string[];
@@ -2218,6 +2356,8 @@ export interface operations {
                 order?: "asc" | "desc";
                 /** @description Filter to one shortlink domain (raw domain UUID from `GET /v1/domains`). */
                 domain?: string;
+                /** @description Only links with this tag (matched lower case). */
+                tag?: string;
             };
             header?: {
                 /** @description Agency keys only (`agency:read` scope): read this endpoint for one of your client accounts instead of your own. The value is an `id` from `GET /v1/accounts`; the response echoes the header. Refused (`403`) when the account is not currently a client of yours, has not finished onboarding, or on any non-GET request. */
@@ -2273,6 +2413,20 @@ export interface operations {
                             og_description: string | null;
                             /** @description Open Graph image URL override, if set. */
                             og_image: string | null;
+                            /** @description When the link stops working, or `null`. */
+                            expires_at: string | null;
+                            /** @description Where an ended link sends visitors; `null` shows the "this link has ended" page. */
+                            expired_url: string | null;
+                            /** @description `true`: the link redirects with 301 instead of 302. */
+                            redirect_permanent: boolean;
+                            /** @description Whether parameters on the short link are passed on to the destination. */
+                            forward_params: boolean;
+                            /** @description The link's note, or `null`. */
+                            note: string | null;
+                            /** @description The link's tags, lower case. */
+                            tags: string[];
+                            /** @description Whether visitors must type a password first. The password itself is never returned. */
+                            has_password: boolean;
                             /** @description Most recent click, `null` if never clicked. */
                             last_clicked_at: string | null;
                             /**
@@ -2462,6 +2616,20 @@ export interface operations {
                     og_description?: string | null;
                     /** @description Open Graph image URL override for social link previews. */
                     og_image?: string | null;
+                    /** @description When the link stops working. From then it sends visitors to `expired_url`, or shows a "this link has ended" page (410). `null` clears it. */
+                    expires_at?: string | null;
+                    /** @description Where the link sends visitors once `expires_at` has passed. `null`: the "this link has ended" page. */
+                    expired_url?: string | null;
+                    /** @description `true`: redirect with 301 (moved for good) instead of 302. Sent with `Cache-Control: no-store`, so every click is still counted. */
+                    redirect_permanent?: boolean;
+                    /** @description `true` (default): parameters on the short link (`?utm_source=…`) are passed on to the destination. `false`: only the destination's own and the tracking parameter. */
+                    forward_params?: boolean;
+                    /** @description A note for your team, never shown to visitors (at most 1,000 characters). */
+                    note?: string | null;
+                    /** @description Labels to find links by. Stored lower case, trimmed, without repeats; at most 10 tags of 32 characters. `null` or `[]` clears them. */
+                    tags?: string[] | null;
+                    /** @description Ask visitors for this password before the redirect (4 characters to 72 bytes, so up to 72 plain letters). Write-only: never returned; `has_password` says whether one is set. Sending it, even unchanged, locks out every visitor who had unlocked the link, so leave it out of an update that is not about the password. `null` removes it. */
+                    password?: string | null;
                 };
             };
         };
@@ -2504,6 +2672,20 @@ export interface operations {
                         og_description: string | null;
                         /** @description Open Graph image URL override, if set. */
                         og_image: string | null;
+                        /** @description When the link stops working, or `null`. */
+                        expires_at: string | null;
+                        /** @description Where an ended link sends visitors; `null` shows the "this link has ended" page. */
+                        expired_url: string | null;
+                        /** @description `true`: the link redirects with 301 instead of 302. */
+                        redirect_permanent: boolean;
+                        /** @description Whether parameters on the short link are passed on to the destination. */
+                        forward_params: boolean;
+                        /** @description The link's note, or `null`. */
+                        note: string | null;
+                        /** @description The link's tags, lower case. */
+                        tags: string[];
+                        /** @description Whether visitors must type a password first. The password itself is never returned. */
+                        has_password: boolean;
                         /** @description Most recent click, `null` if never clicked. */
                         last_clicked_at: string | null;
                         /**
@@ -2572,6 +2754,20 @@ export interface operations {
                         og_description: string | null;
                         /** @description Open Graph image URL override, if set. */
                         og_image: string | null;
+                        /** @description When the link stops working, or `null`. */
+                        expires_at: string | null;
+                        /** @description Where an ended link sends visitors; `null` shows the "this link has ended" page. */
+                        expired_url: string | null;
+                        /** @description `true`: the link redirects with 301 instead of 302. */
+                        redirect_permanent: boolean;
+                        /** @description Whether parameters on the short link are passed on to the destination. */
+                        forward_params: boolean;
+                        /** @description The link's note, or `null`. */
+                        note: string | null;
+                        /** @description The link's tags, lower case. */
+                        tags: string[];
+                        /** @description Whether visitors must type a password first. The password itself is never returned. */
+                        has_password: boolean;
                         /** @description Most recent click, `null` if never clicked. */
                         last_clicked_at: string | null;
                         /**
@@ -2819,6 +3015,20 @@ export interface operations {
                         og_description: string | null;
                         /** @description Open Graph image URL override, if set. */
                         og_image: string | null;
+                        /** @description When the link stops working, or `null`. */
+                        expires_at: string | null;
+                        /** @description Where an ended link sends visitors; `null` shows the "this link has ended" page. */
+                        expired_url: string | null;
+                        /** @description `true`: the link redirects with 301 instead of 302. */
+                        redirect_permanent: boolean;
+                        /** @description Whether parameters on the short link are passed on to the destination. */
+                        forward_params: boolean;
+                        /** @description The link's note, or `null`. */
+                        note: string | null;
+                        /** @description The link's tags, lower case. */
+                        tags: string[];
+                        /** @description Whether visitors must type a password first. The password itself is never returned. */
+                        has_password: boolean;
                         /** @description Most recent click, `null` if never clicked. */
                         last_clicked_at: string | null;
                         /**
@@ -2851,6 +3061,86 @@ export interface operations {
             };
             /** @description Invalid parameters */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description Missing the links:read scope */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2986,6 +3276,20 @@ export interface operations {
                         og_description: string | null;
                         /** @description Open Graph image URL override, if set. */
                         og_image: string | null;
+                        /** @description When the link stops working, or `null`. */
+                        expires_at: string | null;
+                        /** @description Where an ended link sends visitors; `null` shows the "this link has ended" page. */
+                        expired_url: string | null;
+                        /** @description `true`: the link redirects with 301 instead of 302. */
+                        redirect_permanent: boolean;
+                        /** @description Whether parameters on the short link are passed on to the destination. */
+                        forward_params: boolean;
+                        /** @description The link's note, or `null`. */
+                        note: string | null;
+                        /** @description The link's tags, lower case. */
+                        tags: string[];
+                        /** @description Whether visitors must type a password first. The password itself is never returned. */
+                        has_password: boolean;
                         /** @description Most recent click, `null` if never clicked. */
                         last_clicked_at: string | null;
                         /**
@@ -3130,6 +3434,20 @@ export interface operations {
                     og_description?: string | null;
                     /** @description Open Graph image URL override (`null` clears it). */
                     og_image?: string | null;
+                    /** @description When the link stops working. From then it sends visitors to `expired_url`, or shows a "this link has ended" page (410). `null` clears it. */
+                    expires_at?: string | null;
+                    /** @description Where the link sends visitors once `expires_at` has passed. `null`: the "this link has ended" page. */
+                    expired_url?: string | null;
+                    /** @description `true`: redirect with 301 (moved for good) instead of 302. Sent with `Cache-Control: no-store`, so every click is still counted. */
+                    redirect_permanent?: boolean;
+                    /** @description `true` (default): parameters on the short link (`?utm_source=…`) are passed on to the destination. `false`: only the destination's own and the tracking parameter. */
+                    forward_params?: boolean;
+                    /** @description A note for your team, never shown to visitors (at most 1,000 characters). */
+                    note?: string | null;
+                    /** @description Labels to find links by. Stored lower case, trimmed, without repeats; at most 10 tags of 32 characters. `null` or `[]` clears them. */
+                    tags?: string[] | null;
+                    /** @description Ask visitors for this password before the redirect (4 characters to 72 bytes, so up to 72 plain letters). Write-only: never returned; `has_password` says whether one is set. Sending it, even unchanged, locks out every visitor who had unlocked the link, so leave it out of an update that is not about the password. `null` removes it. */
+                    password?: string | null;
                     /** @description Required (`true`) to change the `slug` of a link that has a QR code: the code encodes the old short URL, so every printed copy stops working the moment the rename commits — there is no redirect from the old slug. Without it the rename is refused with `409 qr_code_exists` (the envelope carries `scans`). Ignored when `slug` is absent or unchanged: changing `url` or the OG fields does not break a printed code. */
                     acknowledge_qr?: boolean;
                 };
@@ -3174,6 +3492,20 @@ export interface operations {
                         og_description: string | null;
                         /** @description Open Graph image URL override, if set. */
                         og_image: string | null;
+                        /** @description When the link stops working, or `null`. */
+                        expires_at: string | null;
+                        /** @description Where an ended link sends visitors; `null` shows the "this link has ended" page. */
+                        expired_url: string | null;
+                        /** @description `true`: the link redirects with 301 instead of 302. */
+                        redirect_permanent: boolean;
+                        /** @description Whether parameters on the short link are passed on to the destination. */
+                        forward_params: boolean;
+                        /** @description The link's note, or `null`. */
+                        note: string | null;
+                        /** @description The link's tags, lower case. */
+                        tags: string[];
+                        /** @description Whether visitors must type a password first. The password itself is never returned. */
+                        has_password: boolean;
                         /** @description Most recent click, `null` if never clicked. */
                         last_clicked_at: string | null;
                         /**
@@ -3409,6 +3741,20 @@ export interface operations {
                         og_description: string | null;
                         /** @description Open Graph image URL override, if set. */
                         og_image: string | null;
+                        /** @description When the link stops working, or `null`. */
+                        expires_at: string | null;
+                        /** @description Where an ended link sends visitors; `null` shows the "this link has ended" page. */
+                        expired_url: string | null;
+                        /** @description `true`: the link redirects with 301 instead of 302. */
+                        redirect_permanent: boolean;
+                        /** @description Whether parameters on the short link are passed on to the destination. */
+                        forward_params: boolean;
+                        /** @description The link's note, or `null`. */
+                        note: string | null;
+                        /** @description The link's tags, lower case. */
+                        tags: string[];
+                        /** @description Whether visitors must type a password first. The password itself is never returned. */
+                        has_password: boolean;
                         /** @description Most recent click, `null` if never clicked. */
                         last_clicked_at: string | null;
                         /**
@@ -4478,7 +4824,7 @@ export interface operations {
                 /** @description Preset window ending today. Mutually exclusive with `start`/`end`. Defaults to `30d`. */
                 period?: "24h" | "7d" | "30d" | "90d";
                 /** @description Attribution model for every number except `clicks`: `first_touch` or `last_touch` (default `first_touch`). Clicks do not depend on it. */
-                attribution?: string;
+                attribution?: "first_touch" | "last_touch" | "";
                 /** @description IANA timezone for the day boundary (default `UTC`). */
                 timezone?: string;
                 /** @description ISO-4217 code for `revenue` (default `USD`); echoed in the response. */
@@ -5111,8 +5457,405 @@ export interface operations {
                     };
                 };
             };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description Missing the links:read scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
             /** @description Link not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+    };
+    getV1LinksByDomainIdByKeyStats: {
+        parameters: {
+            query?: {
+                /** @description Preset window ending today. Mutually exclusive with `start`/`end`. Defaults to `30d`. */
+                period?: "24h" | "7d" | "30d" | "90d";
+                /** @description Range start, RFC-3339 timestamp or YYYY-MM-DD date. Pair with `end`; mutually exclusive with `period`. At most 365 days. */
+                start?: string;
+                /** @description Range end, RFC-3339 timestamp or YYYY-MM-DD date. A future `end` is clamped to today. */
+                end?: string;
+                /** @description IANA time zone for the day boundary and the `series` buckets (default `UTC`). */
+                timezone?: string;
+            };
+            header?: {
+                /** @description Agency keys only (`agency:read` scope): read this endpoint for one of your client accounts instead of your own. The value is an `id` from `GET /v1/accounts`; the response echoes the header. Refused (`403`) when the account is not currently a client of yours, has not finished onboarding, or on any non-GET request. */
+                "X-Trakyo-Account"?: string;
+            };
+            path: {
+                /** @description The link's shortlink-domain id — a raw UUID, from the `domain_id` field of a `GET /v1/links` row (or the `id` from `GET /v1/domains`). */
+                domain_id: string;
+                /** @description The link's slug — the `key` field of a `GET /v1/links` row or of the link returned by `POST /v1/links`. */
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Click stats */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description First day of the window, YYYY-MM-DD in `timezone`. */
+                        start: string;
+                        /** @description Last day of the window, YYYY-MM-DD in `timezone`. */
+                        end: string;
+                        timezone: string;
+                        /** @description Clicks by people in the window. Bot clicks are left out of this and of every breakdown; they are counted in `bot_clicks`. Link-safety scanners are left out of both, as the link's lifetime `clicks` counter leaves them out. */
+                        clicks: number;
+                        /** @description Distinct visitors among `clicks`. */
+                        people: number;
+                        /** @description Of `clicks`, the ones made by scanning the link's own QR code. An affiliate's code for the link is counted in `sources` as `qr_affiliate`, not here, as the QR code's own `scans` counter leaves it out. Bot scans and link-safety checks are left out too, so this can be lower than `scans`. */
+                        qr_scans: number;
+                        /** @description Clicks from servers and cloud hosts that are not iCloud Private Relay, unless the visitor later booked or paid. The same rule as the `bot` signal. */
+                        bot_clicks: number;
+                        /**
+                         * @description `day` for a window of 92 days or less, else `week`.
+                         * @enum {string}
+                         */
+                        bucket: "day" | "week";
+                        /** @description Every bucket of the window, oldest first, zeros included. */
+                        series: {
+                            /** @description YYYY-MM-DD; for `week`, the week's Monday. */
+                            date: string;
+                            clicks: number;
+                        }[];
+                        /** @description `key` is an ISO 3166-1 alpha-2 country code. */
+                        countries: {
+                            /** @description Biggest first, at most 10. */
+                            top: {
+                                /** @description The value; an empty string means not known. */
+                                key: string;
+                                clicks: number;
+                            }[];
+                            /** @description Clicks in no row of `top`. */
+                            other: number;
+                        };
+                        /** @description `key` is `mobile`, `desktop`, `tablet` or `bot` (a browser that calls itself a crawler). */
+                        devices: {
+                            /** @description Biggest first, at most 10. */
+                            top: {
+                                /** @description The value; an empty string means not known. */
+                                key: string;
+                                clicks: number;
+                            }[];
+                            /** @description Clicks in no row of `top`. */
+                            other: number;
+                        };
+                        /** @description Where the click came from. `key` is `qr` for a scan of the link's own QR code, `qr_affiliate` for an affiliate's code, a referring site such as `instagram.com`, `app:<name>` for an in-app browser that sent no referrer (`app:tiktok`, `app:instagram`), or an empty string when there was neither. */
+                        sources: {
+                            /** @description Biggest first, at most 10. */
+                            top: {
+                                /** @description The value; an empty string means not known. */
+                                key: string;
+                                clicks: number;
+                            }[];
+                            /** @description Clicks in no row of `top`. */
+                            other: number;
+                        };
+                        /** @description `key` is the browser: `Chrome`, `Safari`, `Edge`, `Firefox`, `Samsung Internet`, `Opera`. */
+                        browsers: {
+                            /** @description Biggest first, at most 10. */
+                            top: {
+                                /** @description The value; an empty string means not known. */
+                                key: string;
+                                clicks: number;
+                            }[];
+                            /** @description Clicks in no row of `top`. */
+                            other: number;
+                        };
+                        /** @description `key` is the operating system: `iOS`, `Android`, `Windows 10+`, `macOS`, `Linux`, `Chrome OS`, … */
+                        os: {
+                            /** @description Biggest first, at most 10. */
+                            top: {
+                                /** @description The value; an empty string means not known. */
+                                key: string;
+                                clicks: number;
+                            }[];
+                            /** @description Clicks in no row of `top`. */
+                            other: number;
+                        };
+                    };
+                };
+            };
+            /** @description Invalid parameters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description Missing the links:read scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description Link not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description Stats cannot be read right now; retry */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5299,7 +6042,7 @@ export interface operations {
                 /** @description Preset window ending today. Mutually exclusive with `start`/`end`. Defaults to `30d`. */
                 period?: "24h" | "7d" | "30d" | "90d";
                 /** @description Attribution model: `first_touch` or `last_touch` (default `first_touch`). The dashboard's Linear (multi-touch) model is app-exclusive for now — not available via the API. Note the API never reads your account's dashboard attribution preference; pass this parameter explicitly. */
-                attribution?: string;
+                attribution?: "first_touch" | "last_touch" | "";
                 /** @description IANA timezone for the day boundary + bucketing (default `UTC`). */
                 timezone?: string;
                 /** @description ISO-4217 code for monetary fields (default `USD`); echoed in the response. */
@@ -5534,7 +6277,7 @@ export interface operations {
                 /** @description Preset window ending today. Mutually exclusive with `start`/`end`. Defaults to `30d`. */
                 period?: "24h" | "7d" | "30d" | "90d";
                 /** @description Attribution model: `first_touch` or `last_touch` (default `first_touch`). The dashboard's Linear (multi-touch) model is app-exclusive for now — not available via the API. Note the API never reads your account's dashboard attribution preference; pass this parameter explicitly. */
-                attribution?: string;
+                attribution?: "first_touch" | "last_touch" | "";
                 /** @description IANA timezone for the day boundary + bucketing (default `UTC`). */
                 timezone?: string;
                 /** @description ISO-4217 code for monetary fields (default `USD`); echoed in the response. */
@@ -5715,7 +6458,7 @@ export interface operations {
                 /** @description Preset window ending today. Mutually exclusive with `start`/`end`. Defaults to `30d`. */
                 period?: "24h" | "7d" | "30d" | "90d";
                 /** @description Attribution model: `first_touch` or `last_touch` (default `first_touch`). The dashboard's Linear (multi-touch) model is app-exclusive for now — not available via the API. Note the API never reads your account's dashboard attribution preference; pass this parameter explicitly. */
-                attribution?: string;
+                attribution?: "first_touch" | "last_touch" | "";
                 /** @description IANA timezone for the day boundary + bucketing (default `UTC`). */
                 timezone?: string;
                 /** @description ISO-4217 code for monetary fields (default `USD`); echoed in the response. */
@@ -5889,6 +6632,17 @@ export interface operations {
                                 trials: number;
                             }[];
                         } | null;
+                        /** @description The named events the account put in the funnel (ENG-1604), in the order to draw them. Empty when none is in the funnel. null when they did not load, and for an agency's client (named events are the account's own). */
+                        custom_steps: {
+                            /** @description The named event's id. */
+                            id: string;
+                            /** @description The name the account gave it. */
+                            name: string;
+                            /** @description 1 sits after the first fixed stage (visitors); past 5 it sits after the last (new customers). */
+                            position: number;
+                            /** @description People with that named event in range (each once). */
+                            people: number;
+                        }[] | null;
                     };
                 };
             };
@@ -5974,6 +6728,247 @@ export interface operations {
             };
             /** @description Missing the metrics:read scope */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+    };
+    getV1AttributionSplit: {
+        parameters: {
+            query: {
+                /** @description `content` credits each content item (and the referrer and other buckets). `source` credits each channel (YouTube, each custom source, Meta ads, Instagram, referrers, other). */
+                by: "content" | "source";
+                /** @description Range start — RFC-3339 timestamp or YYYY-MM-DD date. Pair with `end`; mutually exclusive with `period`. */
+                start?: string;
+                /** @description Range end — RFC-3339 timestamp or YYYY-MM-DD date. A future `end` is clamped to today. */
+                end?: string;
+                /** @description Preset window ending today. Mutually exclusive with `start`/`end`. Defaults to `30d`. */
+                period?: "24h" | "7d" | "30d" | "90d";
+                /** @description IANA timezone for the day boundary (default `UTC`). */
+                timezone?: string;
+                /** @description ISO-4217 code for `revenue` (default `USD`); echoed in the response. */
+                currency?: string;
+                /** @description How many rows to return, highest revenue first (1–100, default 25). */
+                limit?: number;
+            };
+            header?: {
+                /** @description Agency keys only (`agency:read` scope): read this endpoint for one of your client accounts instead of your own. The value is an `id` from `GET /v1/accounts`; the response echoes the header. Refused (`403`) when the account is not currently a client of yours, has not finished onboarding, or on any non-GET request. */
+                "X-Trakyo-Account"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Split credit rows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description Always `list`.
+                         * @constant
+                         */
+                        object: "list";
+                        /**
+                         * @description The attribution model: `linear` (split credit across every touch).
+                         * @constant
+                         */
+                        model: "linear";
+                        /** @enum {string} */
+                        by: "content" | "source";
+                        range: {
+                            start: string;
+                            end: string;
+                            timezone: string;
+                        };
+                        /** @description ISO-4217 code the `revenue` fields are expressed in. */
+                        currency: string;
+                        /** @description Highest revenue first, at most `limit` rows. */
+                        data: {
+                            /** @description `by=content` only: the `ci_` id of the content item; null for the referrer and other buckets. */
+                            content_item_id?: string | null;
+                            /** @description `by=source` only: the channel key (`youtube`, `custom:<name>`, `meta_ad`, `instagram`, `referrer`, `other`). */
+                            source?: string;
+                            /** @description youtube, custom, meta_ad, instagram, referrer or other. */
+                            type: string;
+                            /** @description A display name: the content or source name, the referring domain, or the channel label. */
+                            title: string;
+                            /** @description Credited clicks. A fraction when an event is shared across touches. */
+                            clicks: number;
+                            /** @description Credited visits. */
+                            visits: number;
+                            /** @description Credited form submissions (opt-ins). */
+                            form_submissions: number;
+                            /** @description Credited bookings. */
+                            bookings: number;
+                            /** @description Credited transactions (payments). */
+                            transactions: number;
+                            /** @description Credited revenue, decimal string in `currency`. */
+                            revenue: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description Invalid `by`, date range, timezone, currency or limit */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description Missing the metrics:read scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description The ClickHouse read path is unavailable; retry shortly */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6539,7 +7534,7 @@ export interface operations {
                 /** @description Preset window ending today. Mutually exclusive with `start`/`end`. Defaults to `30d`. */
                 period?: "24h" | "7d" | "30d" | "90d";
                 /** @description Attribution model: `first_touch` or `last_touch` (default `first_touch`). The dashboard's Linear (multi-touch) model is app-exclusive for now — not available via the API. Note the API never reads your account's dashboard attribution preference; pass this parameter explicitly. */
-                attribution?: string;
+                attribution?: "first_touch" | "last_touch" | "";
                 /** @description IANA timezone for the day boundary + bucketing (default `UTC`). */
                 timezone?: string;
                 /** @description What one row is: `campaign` (default), `ad_set` or `ad`. */
@@ -7120,7 +8115,7 @@ export interface operations {
                 /** @description Preset window ending today. Mutually exclusive with `start`/`end`. Defaults to `30d`. */
                 period?: "24h" | "7d" | "30d" | "90d";
                 /** @description Attribution model: `first_touch` or `last_touch` (default `first_touch`). The dashboard's Linear (multi-touch) model is app-exclusive for now — not available via the API. Note the API never reads your account's dashboard attribution preference; pass this parameter explicitly. */
-                attribution?: string;
+                attribution?: "first_touch" | "last_touch" | "";
                 /** @description IANA timezone for the day boundary + bucketing (default `UTC`). */
                 timezone?: string;
                 /** @description What one row is: `campaign` (default; LinkedIn's API calls it a campaign group), `ad_set` (the API's campaign) or `ad` (the API's creative). */
@@ -7371,7 +8366,7 @@ export interface operations {
                 /** @description Preset window ending today. Mutually exclusive with `start`/`end`. Defaults to `30d`. */
                 period?: "24h" | "7d" | "30d" | "90d";
                 /** @description Attribution model for every number except `clicks`: `first_touch` or `last_touch` (default `first_touch`). Clicks do not depend on it. */
-                attribution?: string;
+                attribution?: "first_touch" | "last_touch" | "";
                 /** @description IANA timezone for the day boundary (default `UTC`). */
                 timezone?: string;
                 /** @description ISO-4217 code for `revenue` (default `USD`); echoed in the response. */
@@ -7681,7 +8676,7 @@ export interface operations {
                 /** @description Preset window ending today. Mutually exclusive with `start`/`end`. Defaults to `30d`. */
                 period?: "24h" | "7d" | "30d" | "90d";
                 /** @description Attribution model: `first_touch` or `last_touch` (default `first_touch`). The dashboard's Linear (multi-touch) model is app-exclusive for now — not available via the API. Note the API never reads your account's dashboard attribution preference; pass this parameter explicitly. */
-                attribution?: string;
+                attribution?: "first_touch" | "last_touch" | "";
                 /** @description IANA timezone for the day boundary + bucketing (default `UTC`). */
                 timezone?: string;
                 /** @description ISO-4217 code for monetary fields (default `USD`); echoed in the response. */
@@ -8039,7 +9034,7 @@ export interface operations {
                 /** @description Preset window ending today. Mutually exclusive with `start`/`end`. Defaults to `30d`. */
                 period?: "24h" | "7d" | "30d" | "90d";
                 /** @description Attribution model: `first_touch` or `last_touch` (default `first_touch`). The dashboard's Linear (multi-touch) model is app-exclusive for now — not available via the API. Note the API never reads your account's dashboard attribution preference; pass this parameter explicitly. */
-                attribution?: string;
+                attribution?: "first_touch" | "last_touch" | "";
                 /** @description IANA timezone for the day boundary + bucketing (default `UTC`). */
                 timezone?: string;
                 /** @description ISO-4217 code for monetary fields (default `USD`); echoed in the response. */
@@ -8123,6 +9118,86 @@ export interface operations {
             };
             /** @description Malformed id or invalid query params */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description Missing the content:read scope */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8782,7 +9857,7 @@ export interface operations {
                 /** @description Preset window ending today. Mutually exclusive with `start`/`end`. Defaults to `30d`. */
                 period?: "24h" | "7d" | "30d" | "90d";
                 /** @description Attribution model: `first_touch` or `last_touch` (default `first_touch`). The dashboard's Linear (multi-touch) model is app-exclusive for now — not available via the API. Note the API never reads your account's dashboard attribution preference; pass this parameter explicitly. */
-                attribution?: string;
+                attribution?: "first_touch" | "last_touch" | "";
                 /** @description IANA timezone for the day boundary + bucketing (default `UTC`). */
                 timezone?: string;
                 /** @description ISO-4217 code for monetary fields (default `USD`); echoed in the response. */
@@ -9154,7 +10229,7 @@ export interface operations {
                 /** @description Preset window ending today. Mutually exclusive with `start`/`end`. Defaults to `30d`. */
                 period?: "24h" | "7d" | "30d" | "90d";
                 /** @description Attribution model: `first_touch` or `last_touch` (default `first_touch`). The dashboard's Linear (multi-touch) model is app-exclusive for now — not available via the API. Note the API never reads your account's dashboard attribution preference; pass this parameter explicitly. */
-                attribution?: string;
+                attribution?: "first_touch" | "last_touch" | "";
                 /** @description IANA timezone for the day boundary + bucketing (default `UTC`). */
                 timezone?: string;
                 /** @description ISO-4217 code for monetary fields (default `USD`); echoed in the response. */
@@ -9231,6 +10306,86 @@ export interface operations {
             };
             /** @description Malformed id or invalid query params */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description Missing the content:read scope */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -10484,6 +11639,86 @@ export interface operations {
                     };
                 };
             };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description Missing the leads:read scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
             /** @description Lead not found */
             404: {
                 headers: {
@@ -10740,6 +11975,86 @@ export interface operations {
             };
             /** @description Malformed id or currency */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description Missing the leads:read scope */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -11298,6 +12613,86 @@ export interface operations {
             };
             /** @description Malformed id */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description Missing the leads:read scope */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -18725,6 +20120,86 @@ export interface operations {
                     };
                 };
             };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description Missing the transactions:read scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
             /** @description Transaction not found */
             404: {
                 headers: {
@@ -19697,6 +21172,192 @@ export interface operations {
                 };
             };
             /** @description Missing the links:write scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+    };
+    getV1SetupJourney: {
+        parameters: {
+            query: {
+                /** @description The visitor id: `window.trakyo_id` (or the `trakyo_id` cookie) on a page with the Trakyo tag. */
+                trakyo_id: string & (unknown & unknown);
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The journey */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @constant */
+                        object: "setup_journey";
+                        trakyo_id: string;
+                        /**
+                         * @description `no_visit`: nothing recorded for this visitor yet. `visit_not_from_link`: visits, but none through a tracked link, ad or video. `visit_from_link`: came through a tracked link; no conversion yet. `converted_unattributed`: a conversion arrived but was credited to nothing. `attributed`: a conversion by this visitor was credited to a link, ad or video (any of them, not only a test link). Only `attributed` proves the tag, the visitor id and the conversion are wired together.
+                         * @enum {string}
+                         */
+                        status: "no_visit" | "visit_not_from_link" | "visit_from_link" | "converted_unattributed" | "attributed";
+                        visitor: {
+                            /** @description Whether any visit or click was recorded for this visitor. */
+                            seen: boolean;
+                            /** @description Visits and clicks recorded (the newest 200 events are read). */
+                            visits: number;
+                            first_seen_at: string | null;
+                            last_seen_at: string | null;
+                            /** @description The page domains the visits came from (`localhost` on a laptop). */
+                            page_domains: string[];
+                            /** @description Whether the visitor came through a tracked link, ad or video. */
+                            via_tracked_link: boolean;
+                        };
+                        /** @description The lead this visitor is, once known. */
+                        lead: {
+                            /** @description Prefixed lead id (`lead_…`), as `GET /v1/leads/{id}` takes it. */
+                            id: string;
+                        } | null;
+                        /** @description This visitor's signups, bookings, attendances and payments, newest first. */
+                        conversions: {
+                            /** @description The conversion's kind (`purchase`, `signup`, ...) or its event type. */
+                            kind: string;
+                            external_id: string | null;
+                            /** @description Decimal string, in `currency`. */
+                            amount: string | null;
+                            currency: string | null;
+                            created_at: string;
+                            attributed: boolean;
+                            /** @description Why it was not credited; null when it was. */
+                            reason: ("visitor_not_recognised" | "no_tracked_touch") | null;
+                            /** @description What it was credited to (first touch), as a prefixed content id (`ci_…`); null when it was not. */
+                            content_item_id: string | null;
+                        }[];
+                        /** @description What to do next, in one sentence. */
+                        next_step: string;
+                    };
+                };
+            };
+            /** @description Invalid trakyo_id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description Missing or invalid API key */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description The key lacks the leads:read scope */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -26192,6 +27853,1129 @@ export interface operations {
                 };
             };
             /** @description A site the account cannot list: not a site domain, one of its own domains, or the 20-site limit reached */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+    };
+    getV1CustomEvents: {
+        parameters: {
+            query?: {
+                /** @description The start of the window. Default: 30 days before `to`. */
+                from?: string;
+                /** @description The end of the window. Default: now. A date means the end of that day. */
+                to?: string;
+                /** @description `candidates` adds the names that arrive and are not named yet. */
+                include?: "candidates";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The named events with their totals */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description Always `list`.
+                         * @constant
+                         */
+                        object: "list";
+                        /** @description Every named event of the account, with its totals in the window. */
+                        data: {
+                            /**
+                             * @description Always `custom_event`.
+                             * @constant
+                             */
+                            object: "custom_event";
+                            /** @description The named event's id. */
+                            id: string;
+                            /** @description The name the customer gave it, shown on the dashboard. */
+                            name: string;
+                            /**
+                             * @description Where the events come from: `form` (a form's name), `api` (a conversion's name sent to POST /v1/conversions), `payment` (a payment's product name), `webhook` (an event kind no other list knows).
+                             * @enum {string}
+                             */
+                            source_kind: "form" | "api" | "payment" | "webhook";
+                            /** @description The form, conversion, product or event kind the events carry. Fixed when the event is named. */
+                            match_name: string;
+                            /** @description Whether the event counts toward money on the dashboard. */
+                            counts_as_money: boolean;
+                            /**
+                             * @description `none` (no value), `fixed` (each counted event is worth `fixed_value`), or `event` (each event is worth its own amount). A payment's amount is already revenue, so a payment is never `fixed`.
+                             * @enum {string}
+                             */
+                            value_mode: "none" | "fixed" | "event";
+                            /** @description The USD value of each counted event when `value_mode` is `fixed`; null otherwise. */
+                            fixed_value: number | null;
+                            /** @description Whether the event is a step of the funnel. */
+                            show_in_funnel: boolean;
+                            /** @description The step's place in the funnel, 1 to 10; null when it is not a funnel step. */
+                            funnel_position: number | null;
+                            /** @description When it was named, ISO 8601. */
+                            created_at: string;
+                            /** @description When it last changed, ISO 8601. */
+                            updated_at: string;
+                            totals: {
+                                /** @description The start of the window, ISO 8601. */
+                                from: string;
+                                /** @description The end of the window, ISO 8601. */
+                                to: string;
+                                /** @description Events counted in the window (refunds not included). */
+                                events: number;
+                                /** @description Refunds in the window: a payment reversal that matched this event. null for a payment: its refunds are already netted in its value, and a count of 0 would read as none. */
+                                refunds: number | null;
+                                /** @description The value in USD in the window: each counted event's fixed value or its own amount, by the definition's `value_mode`. 0 when the definition does not count money (`counts_as_money` false, or `value_mode` none), transaction types included. A payment's value is its amount, which is already revenue: do not add it to revenue again. */
+                                value_usd: number;
+                                /** @description The board's spend over the window (Meta synced plus manual spend, USD) ÷ events counted. null without spend or without events. */
+                                cost_per_event: number | null;
+                            };
+                        }[];
+                        /** @description The path of this list. */
+                        url: string;
+                        /** @description Only with `include=candidates`: the names that arrive and are not named yet, most events first, at most 200. null when they could not be read (see `candidates_unavailable`). */
+                        candidates?: {
+                            /**
+                             * @description The source to name: `form`, `api`, `payment` or `webhook`.
+                             * @enum {string}
+                             */
+                            source_kind: "form" | "api" | "payment" | "webhook";
+                            /** @description The form, conversion, product or event kind to name, as the events carry it. */
+                            match_name: string;
+                            /** @description Events seen in the window (refunds not counted). */
+                            events: number;
+                            /** @description When the last one arrived, ISO 8601. */
+                            last_seen: string;
+                            /** @description One event type that carries this name, as Trakyo stores it. */
+                            example_event_type: string;
+                        }[] | null;
+                        /**
+                         * @description true only when the candidates could not be read this time: the totals above are still the answer. Ask again later.
+                         * @constant
+                         */
+                        candidates_unavailable?: true;
+                    };
+                };
+            };
+            /** @description Invalid body, query or window */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description Missing or invalid API key */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description Missing the scope, or the key is not the account owner's */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+    };
+    postV1CustomEvents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The name shown on the dashboard, 1 to 255 characters. */
+                    name: string;
+                    /**
+                     * @description The source of the candidate you name: `form`, `api`, `payment` or `webhook`.
+                     * @enum {string}
+                     */
+                    source_kind: "form" | "api" | "payment" | "webhook";
+                    /** @description The candidate's name, exactly as the candidates list gives it (up to 255 characters). */
+                    match_name: string;
+                    /** @description Whether it counts toward money. Default false. */
+                    counts_as_money?: boolean;
+                    /**
+                     * @description `none` (default), `fixed` or `event`. A value needs `counts_as_money`. A payment cannot be `fixed`.
+                     * @enum {string}
+                     */
+                    value_mode?: "none" | "fixed" | "event";
+                    /** @description The USD value of each counted event, when `value_mode` is `fixed`. */
+                    fixed_value?: number | null;
+                    /** @description Whether it is a funnel step. Default false. */
+                    show_in_funnel?: boolean;
+                    /** @description Required with `show_in_funnel`: the step's place, 1 to 10. */
+                    funnel_position?: number | null;
+                };
+            };
+        };
+        responses: {
+            /** @description The event is named */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description Always `custom_event`.
+                         * @constant
+                         */
+                        object: "custom_event";
+                        /** @description The named event's id. */
+                        id: string;
+                        /** @description The name the customer gave it, shown on the dashboard. */
+                        name: string;
+                        /**
+                         * @description Where the events come from: `form` (a form's name), `api` (a conversion's name sent to POST /v1/conversions), `payment` (a payment's product name), `webhook` (an event kind no other list knows).
+                         * @enum {string}
+                         */
+                        source_kind: "form" | "api" | "payment" | "webhook";
+                        /** @description The form, conversion, product or event kind the events carry. Fixed when the event is named. */
+                        match_name: string;
+                        /** @description Whether the event counts toward money on the dashboard. */
+                        counts_as_money: boolean;
+                        /**
+                         * @description `none` (no value), `fixed` (each counted event is worth `fixed_value`), or `event` (each event is worth its own amount). A payment's amount is already revenue, so a payment is never `fixed`.
+                         * @enum {string}
+                         */
+                        value_mode: "none" | "fixed" | "event";
+                        /** @description The USD value of each counted event when `value_mode` is `fixed`; null otherwise. */
+                        fixed_value: number | null;
+                        /** @description Whether the event is a step of the funnel. */
+                        show_in_funnel: boolean;
+                        /** @description The step's place in the funnel, 1 to 10; null when it is not a funnel step. */
+                        funnel_position: number | null;
+                        /** @description When it was named, ISO 8601. */
+                        created_at: string;
+                        /** @description When it last changed, ISO 8601. */
+                        updated_at: string;
+                    };
+                };
+            };
+            /** @description Invalid body, query or window */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description Missing or invalid API key */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description Missing the scope, or the key is not the account owner's */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description A named event with that name, or that match, already exists */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description The account already has 50 named events */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+    };
+    getV1CustomEventsCandidates: {
+        parameters: {
+            query?: {
+                /** @description How many days of events to look at, 1 to 365. Default 90. */
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The candidates */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description Always `list`.
+                         * @constant
+                         */
+                        object: "list";
+                        /** @description The names that arrive and are not named yet, most events first, at most 200. */
+                        data: {
+                            /**
+                             * @description The source to name: `form`, `api`, `payment` or `webhook`.
+                             * @enum {string}
+                             */
+                            source_kind: "form" | "api" | "payment" | "webhook";
+                            /** @description The form, conversion, product or event kind to name, as the events carry it. */
+                            match_name: string;
+                            /** @description Events seen in the window (refunds not counted). */
+                            events: number;
+                            /** @description When the last one arrived, ISO 8601. */
+                            last_seen: string;
+                            /** @description One event type that carries this name, as Trakyo stores it. */
+                            example_event_type: string;
+                        }[];
+                        /** @description The path of this list. */
+                        url: string;
+                    };
+                };
+            };
+            /** @description Invalid body, query or window */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description Missing or invalid API key */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description Missing the scope, or the key is not the account owner's */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+    };
+    deleteV1CustomEventsById: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The name is removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing or invalid API key */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description Missing the scope, or the key is not the account owner's */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description No such named event */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+    };
+    patchV1CustomEventsById: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The name shown on the dashboard, 1 to 255 characters. */
+                    name?: string;
+                    counts_as_money?: boolean;
+                    /** @enum {string} */
+                    value_mode?: "none" | "fixed" | "event";
+                    fixed_value?: number | null;
+                    show_in_funnel?: boolean;
+                    funnel_position?: number | null;
+                };
+            };
+        };
+        responses: {
+            /** @description The event as it now is */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description Always `custom_event`.
+                         * @constant
+                         */
+                        object: "custom_event";
+                        /** @description The named event's id. */
+                        id: string;
+                        /** @description The name the customer gave it, shown on the dashboard. */
+                        name: string;
+                        /**
+                         * @description Where the events come from: `form` (a form's name), `api` (a conversion's name sent to POST /v1/conversions), `payment` (a payment's product name), `webhook` (an event kind no other list knows).
+                         * @enum {string}
+                         */
+                        source_kind: "form" | "api" | "payment" | "webhook";
+                        /** @description The form, conversion, product or event kind the events carry. Fixed when the event is named. */
+                        match_name: string;
+                        /** @description Whether the event counts toward money on the dashboard. */
+                        counts_as_money: boolean;
+                        /**
+                         * @description `none` (no value), `fixed` (each counted event is worth `fixed_value`), or `event` (each event is worth its own amount). A payment's amount is already revenue, so a payment is never `fixed`.
+                         * @enum {string}
+                         */
+                        value_mode: "none" | "fixed" | "event";
+                        /** @description The USD value of each counted event when `value_mode` is `fixed`; null otherwise. */
+                        fixed_value: number | null;
+                        /** @description Whether the event is a step of the funnel. */
+                        show_in_funnel: boolean;
+                        /** @description The step's place in the funnel, 1 to 10; null when it is not a funnel step. */
+                        funnel_position: number | null;
+                        /** @description When it was named, ISO 8601. */
+                        created_at: string;
+                        /** @description When it last changed, ISO 8601. */
+                        updated_at: string;
+                    };
+                };
+            };
+            /** @description Invalid body, query or window */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description Missing or invalid API key */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description Missing the scope, or the key is not the account owner's */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description No such named event */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description A named event with that name, or that match, already exists */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /**
+                             * @description Broad error class: `invalid_request_error`, `authentication_error`, `permission_error`, `rate_limit_error`, or `api_error`. Branch on `code` for specifics.
+                             * @enum {string}
+                             */
+                            type: "invalid_request_error" | "authentication_error" | "permission_error" | "rate_limit_error" | "api_error";
+                            /**
+                             * @description Stable, machine-readable error code. Each code has a dedicated reference page at `https://trakyo.io/docs/errors/{code}` (also linked via `doc_url`).
+                             * @enum {string}
+                             */
+                            code: "bad_request" | "unauthorized" | "forbidden" | "insufficient_scope" | "not_found" | "unknown_lead" | "unknown_content_item" | "conflict" | "qr_code_exists" | "unprocessable_entity" | "confirmation_required" | "invalid_cursor" | "invalid_date_range" | "invalid_attribution_mode" | "youtube_read_only" | "unsupported_currency" | "occurred_at_out_of_window" | "unknown_conversion" | "reversal_exceeds_original" | "currency_mismatch" | "blocked_identifier" | "identity_conflict" | "sandbox_closed" | "sandbox_limit_reached" | "claim_required" | "workspace_expired" | "developer_plan_link_limit" | "not_a_developer_workspace" | "already_claimed" | "invalid_slack_webhook" | "invalid_metrics" | "slack_not_connected" | "invalid_email" | "report_not_available" | "payload_too_large" | "rate_limit_exceeded" | "service_unavailable" | "internal_server_error";
+                            /** @description Human-readable explanation. Not stable — do not branch on this text; use `code`. */
+                            message: string;
+                            /**
+                             * Format: uri
+                             * @description Link to the reference page for this error code.
+                             */
+                            doc_url: string;
+                            /** @description Unique id for this request (`req_…`), also echoed in the `X-Request-Id` response header. Include it when contacting support. */
+                            request_id: string;
+                            /** @description Name of the request parameter that caused the error, when attributable to one. */
+                            param?: string;
+                            /** @description Per-field validation issues (present on validation failures). */
+                            details?: {
+                                /** @description The offending field, dot-notated for nested fields. */
+                                field: string;
+                                /** @description What is wrong with that field. */
+                                issue: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description The account already has 50 named events */
             422: {
                 headers: {
                     [name: string]: unknown;
