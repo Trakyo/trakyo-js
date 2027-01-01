@@ -1,6 +1,6 @@
 {
   "name": "trakyo",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "The official Trakyo SDK and CLI: links, leads, conversions and attribution from TypeScript, and `npx trakyo init` for a test workspace in one command.",
   "license": "MIT",
   "type": "module",

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1
+
+- `verify` prints the visitor id it read, so an agent can make its test signup with it.
+- When Playwright is installed but its Chromium cannot start, `verify` says so and how to fix it (`npx playwright
+  install chromium`), instead of blaming the page's tag.
+
 ## 0.2.0
 
 - `npx trakyo verify [--url <page>] [--visitor <trakyo_id>] [--json]`: checks the setup in three steps. The page
